@@ -4,7 +4,7 @@ Musikarchiv-Verwaltung für DJs – für **Windows 10/11 x64** und **macOS Sequo
 
 ![MOG Logo](mog/resources/mog_icon_256.png)
 
-## Funktionen (Version 1.1)
+## Funktionen (Version 1.2)
 
 Alle Änderungen je Version: siehe [CHANGELOG.md](CHANGELOG.md).
 
@@ -14,7 +14,7 @@ Alle Änderungen je Version: siehe [CHANGELOG.md](CHANGELOG.md).
 | **Formate** | MP3, FLAC, WAV, AIFF, M4A (AAC/ALAC), OGG, Opus, WMA, APE, WavPack, Musepack, DSD (DSF/DFF), TTA, MP2, Speex |
 | **Liste** | Spalten Artist, Titel, BPM, Tonart (Camelot), Länge, Qualität (kbps, farbig: grün = verlustfrei, gelb = mittel, rot = < 160 kbps), Format-Badge. Alle Spalten auf-/absteigend sortierbar. Weitere Spalten (rekordbox, Album, Genre, Jahr, Label, Samplerate, Größe, Erstellt, Pfad) per Rechtsklick auf den Spaltenkopf einblendbar. |
 | **Seitenleiste** | Alle Titel, Quellen (Laufwerke/Ordner), intelligente Ansichten: Verlustfrei, Niedrige Qualität, Ohne BPM, Fehlende Tags, Nicht erreichbar |
-| **Duplikate** | Drei kombinierbare Methoden: gleiche Tags (Artist + Titel + Länge ±Toleranz), byte-identische Dateien, Audio-Fingerabdruck (Chromaprint – findet auch falsch getaggte Kopien und andere Formate). Liste mit Artist, Titel, Länge, kbps, Erstellungsdatum, Format, rekordbox und Ordner. „Automatisch markieren“ nach wählbarer Regel (beste Qualität, älteste/neueste Datei, in rekordbox bevorzugen, bevorzugter Ordner). „Kein Duplikat“ blendet Gruppen dauerhaft aus. Löschen von der SSD (Papierkorb oder endgültig) oder erst in einen Prüfordner verschieben. |
+| **Duplikate** | Drei kombinierbare Methoden: gleiche Tags (Artist + Titel + Länge ±Toleranz), byte-identische Dateien, Audio-Fingerabdruck (Chromaprint – findet auch falsch getaggte Kopien und andere Formate). Liste mit Artist, Titel, Länge, kbps, Erstellungsdatum, Format, rekordbox und Ordner. „Automatisch markieren“ nach wählbarer Regel (beste Qualität, älteste/neueste Datei, in rekordbox bevorzugen, bevorzugter Ordner). „Kein Duplikat“ blendet Gruppen dauerhaft aus. Andere Versionen (Remix, Extended, Radio Edit, Mashup … im Titel oder deutlich andere Länge) werden erkannt, in der Spalte „Version“ mit ≠ gekennzeichnet, nie automatisch zum Löschen markiert und lassen sich ausblenden. Titel direkt im Dialog anhören, pausieren und stoppen (Leertaste). Löschen von der SSD (Papierkorb oder endgültig) oder erst in einen Prüfordner verschieben. |
 | **Tags** | Editor für einen oder viele Titel (Stapelbearbeitung), Cover laden/entfernen, „Aus Dateiname“, Artist ↔ Titel tauschen |
 | **Online-Tags** | MusicBrainz, Discogs (ideal für Label/Genre/Stil), Spotify, AcoustID (Erkennung am Klang). Auswählbar, welche Felder übernommen werden; Cover-Übernahme. |
 | **Analyse** | Lokale BPM-Analyse mit rekordbox-ähnlichen Bereichen (z. B. 78–155, 88–175) und Tonart-Erkennung – Anzeige wahlweise Camelot (8A), klassisch (Am) oder beides; Sortierung nach Camelot-Rad |
@@ -110,6 +110,8 @@ QT_QPA_PLATFORM=offscreen MOG_NO_AUDIO=1 python tests/ui_smoke.py /tmp/mog_sampl
 python tests/test_rekordbox.py /tmp/mog_samples [rekordbox.xml] [master.db-Ordner]
 QT_QPA_PLATFORM=offscreen MOG_NO_AUDIO=1 python tests/ui_v030.py /tmp/mog_samples /tmp/shots3 [master.db-Ordner]
 QT_QPA_PLATFORM=offscreen MOG_NO_AUDIO=1 python tests/ui_v110.py /tmp/mog_samples /tmp/shots4 [master.db-Ordner]
+python tests/test_versions.py
+QT_QPA_PLATFORM=offscreen MOG_NO_AUDIO=1 python tests/ui_v120.py /tmp/mog_samples /tmp/shots5
 ```
 
 Das fertig gebaute Programm hat einen Prüfmodus: `MOG_SELFTEST=selftest.txt MusicOrganizer` lädt alle Zusatzmodule und schreibt das Ergebnis in die Datei (läuft auch beim GitHub-Build).

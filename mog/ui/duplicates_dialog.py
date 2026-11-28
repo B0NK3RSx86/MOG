@@ -2,10 +2,10 @@
 import os
 
 from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtGui import QBrush, QColor, QFont
+from PySide6.QtGui import QBrush, QColor, QFont, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QDoubleSpinBox,
-                               QFileDialog, QHBoxLayout, QLabel, QMessageBox, QPushButton, QSpinBox,
-                               QTreeWidget, QTreeWidgetItem, QVBoxLayout)
+                               QFileDialog, QFrame, QHBoxLayout, QLabel, QMessageBox, QPushButton,
+                               QSlider, QSpinBox, QTreeWidget, QTreeWidgetItem, QVBoxLayout)
 
 from mog.core import duplicates
 from mog.core.fingerprint import find_fpcalc
@@ -19,9 +19,10 @@ from .theme import C
 REASON_LABEL = {"tags": "gleiche Tags", "identisch": "identische Datei", "fingerprint": "gleicher Klang"}
 
 # Spalten
-COL_MARK, COL_ARTIST, COL_TITLE, COL_LEN, COL_KBPS, COL_CREATED, COL_FMT, COL_RB, COL_PATH = range(9)
-HEADERS = ["Löschen", "Artist", "Titel", "Länge", "kbps", "Erstellt", "Format", "rekordbox", "Ordner"]
-WIDTHS = [92, 200, 250, 58, 54, 122, 66, 96, 300]
+COL_MARK, COL_ARTIST, COL_TITLE, COL_VERSION, COL_LEN, COL_KBPS, COL_CREATED, COL_FMT, COL_RB, COL_PATH = \
+    range(10)
+HEADERS = ["Löschen", "Artist", "Titel", "Version", "Länge", "kbps", "Erstellt", "Format", "rekordbox", "Ordner"]
+WIDTHS = [92, 180, 220, 200, 58, 54, 122, 66, 96, 300]
 
 RULES = [
     ("quality", "Beste Qualität behalten"),
@@ -57,8 +58,14 @@ class DuplicatesDialog(QDialog):
     delete_requested = Signal(list)          # Liste von Tracks
     move_requested = Signal(list, str)       # Tracks, Zielordner
 
-    def __init__(self, tracks, settings, db_path, parent=None, rb_info=None):
+    def __init__(self, tracks, settings, db_path, parent=None, rb_info=None, player=None):
         super().__init__(parent)
+        self.player = player                  # Player des Hauptfensters (gesteuert über die Leiste unten)
+        self._started_here = False
+        self._prev_auto = None
+        if player is not None:
+            self._prev_auto = player.auto_advance
+            player.auto_advance = False       # am Titelende nicht in der Hauptliste weiterspielen
         self.setWindowTitle("Duplikate finden")
         self.resize(1260, 760)
         self.tracks = tracks
@@ -118,6 +125,42 @@ class DuplicatesDialog(QDialog):
         opts.addWidget(self.btn_search)
         lay.addLayout(opts)
 
+        # --- Andere Versionen
+        vrow = QHBoxLayout()
+        vlab = QLabel("Andere Version, wenn der Titel eine andere Versionsangabe hat (Remix, Extended, Edit, "
+                      "Mashup …) oder die Länge abweicht um mehr als")
+        vlab.setObjectName("Muted")
+        vrow.addWidget(vlab)
+        self.sp_vabs = QDoubleSpinBox()
+        self.sp_vabs.setRange(1, 120)
+        self.sp_vabs.setDecimals(0)
+        self.sp_vabs.setSuffix(" s")
+        self.sp_vabs.setValue(float(self.s.get("dup/version_abs")))
+        self.sp_vabs.setMinimumWidth(70)
+        vrow.addWidget(self.sp_vabs)
+        vrow.addWidget(QLabel("bzw."))
+        self.sp_vpct = QDoubleSpinBox()
+        self.sp_vpct.setRange(1, 50)
+        self.sp_vpct.setDecimals(0)
+        self.sp_vpct.setSuffix(" %")
+        self.sp_vpct.setValue(float(self.s.get("dup/version_pct")))
+        self.sp_vpct.setMinimumWidth(70)
+        vrow.addWidget(self.sp_vpct)
+        tip = ("Es zählt der größere Wert: bei kurzen Titeln die Sekunden, bei langen die Prozent.\n"
+               "Andere Versionen werden gekennzeichnet und nie automatisch zum Löschen markiert.\n"
+               "Byte-identische Dateien gelten immer als echte Duplikate.")
+        for w in (vlab, self.sp_vabs, self.sp_vpct):
+            w.setToolTip(tip)
+        vrow.addSpacing(12)
+        self.cb_hide = QCheckBox("Andere Versionen ausblenden")
+        self.cb_hide.setChecked(bool(self.s.get("dup/hide_versions")))
+        vrow.addWidget(self.cb_hide)
+        vrow.addStretch()
+        lay.addLayout(vrow)
+        self.sp_vabs.valueChanged.connect(lambda *_: self._reclassify())
+        self.sp_vpct.valueChanged.connect(lambda *_: self._reclassify())
+        self.cb_hide.toggled.connect(lambda *_: self._hide_changed())
+
         # --- Liste
         self.tree = QTreeWidget()
         self.tree.setObjectName("DupTree")
@@ -170,11 +213,15 @@ class DuplicatesDialog(QDialog):
 
         # --- Aktionen
         row = QHBoxLayout()
-        b_play = QPushButton(icon("play"), " Anhören")
-        b_play.clicked.connect(lambda: self._play_item(self.tree.currentItem()))
+        self.b_play = QPushButton(icon("play"), " Anhören")
+        self.b_play.setToolTip("Ausgewählten Titel anhören bzw. pausieren (Leertaste)")
+        self.b_play.clicked.connect(lambda: self.toggle_play())
+        self.b_stop = QPushButton(icon("stop"), " Stopp")
+        self.b_stop.clicked.connect(lambda: self.stop_play())
         b_reveal = QPushButton(icon("folder"), " Im Ordner zeigen")
         b_reveal.clicked.connect(lambda: self._reveal())
-        row.addWidget(b_play)
+        row.addWidget(self.b_play)
+        row.addWidget(self.b_stop)
         row.addWidget(b_reveal)
         row.addStretch()
         self.btn_move = QPushButton(icon("folder"), "  Markierte verschieben …")
@@ -191,13 +238,52 @@ class DuplicatesDialog(QDialog):
         row.addWidget(self.btn_move)
         row.addWidget(self.btn_delete)
         row.addWidget(b_close)
+
+        # --- Player-Leiste (steuert den Player des Hauptfensters)
+        bar = QFrame()
+        bar.setObjectName("MiniPlayer")
+        bl = QHBoxLayout(bar)
+        bl.setContentsMargins(10, 6, 10, 6)
+        self.mp_play = QPushButton(icon("play"), "")
+        self.mp_play.setToolTip("Abspielen / Pause (Leertaste)")
+        self.mp_play.clicked.connect(lambda: self.toggle_play())
+        self.mp_stop = QPushButton(icon("stop"), "")
+        self.mp_stop.setToolTip("Stopp")
+        self.mp_stop.clicked.connect(lambda: self.stop_play())
+        for b in (self.mp_play, self.mp_stop):
+            b.setFixedWidth(40)
+            bl.addWidget(b)
+        self.mp_title = QLabel("Doppelklick auf einen Titel oder „Anhören“ zum Abspielen")
+        self.mp_title.setObjectName("Muted")
+        self.mp_title.setMinimumWidth(200)
+        bl.addWidget(self.mp_title, 1)
+        self.mp_seek = QSlider(Qt.Horizontal)
+        self.mp_seek.setMinimumWidth(260)
+        self.mp_seek.setRange(0, 0)
+        self.mp_seek.sliderReleased.connect(lambda: self.player and self.player.set_position(self.mp_seek.value()))
+        bl.addWidget(self.mp_seek, 1)
+        self.mp_time = QLabel("0:00 / 0:00")
+        self.mp_time.setObjectName("Muted")
+        self.mp_time.setMinimumWidth(92)
+        self.mp_time.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        bl.addWidget(self.mp_time)
+        lay.addWidget(bar)
         lay.addLayout(row)
+
+        QShortcut(QKeySequence(Qt.Key_Space), self, activated=lambda: self.toggle_play())
+        self.tree.currentItemChanged.connect(lambda *_: self._sync_play_ui())
+        if player is not None:
+            player.state_changed.connect(self._on_play_state)
+            player.position_changed.connect(self._on_play_pos)
+            player.now_playing.connect(lambda *_: self._sync_play_ui())
+        self._sync_play_ui()
 
     # --- Suche -------------------------------------------------------------
     def search(self):
         for k, v in (("dup/tags", self.cb_tags.isChecked()), ("dup/identical", self.cb_ident.isChecked()),
                      ("dup/fingerprint", self.cb_fp.isChecked()), ("dup/tolerance", self.sp_tol.value()),
-                     ("dup/ignore_mix", self.cb_mix.isChecked()), ("dup/threshold", self.sp_thr.value())):
+                     ("dup/ignore_mix", self.cb_mix.isChecked()), ("dup/threshold", self.sp_thr.value()),
+                     ("dup/version_abs", self.sp_vabs.value()), ("dup/version_pct", self.sp_vpct.value())):
             self.s.set(k, v)
         if not (self.cb_tags.isChecked() or self.cb_ident.isChecked() or self.cb_fp.isChecked()):
             QMessageBox.information(self, "Duplikate", "Bitte mindestens eine Suchmethode wählen.")
@@ -205,7 +291,8 @@ class DuplicatesDialog(QDialog):
         opts = dict(use_tags=self.cb_tags.isChecked(), use_identical=self.cb_ident.isChecked(),
                     use_fingerprint=self.cb_fp.isChecked(), fpcalc=self.fpcalc,
                     duration_tol=self.sp_tol.value(), ignore_mix=self.cb_mix.isChecked(),
-                    threshold=self.sp_thr.value() / 100.0)
+                    threshold=self.sp_thr.value() / 100.0,
+                    version_abs=self.sp_vabs.value(), version_pct=self.sp_vpct.value())
         tracks = [t for t in self.tracks if not t.missing]
         db = self.db_path
 
@@ -228,18 +315,37 @@ class DuplicatesDialog(QDialog):
         self.groups, self.n_ignored = res
         self._fill()
 
+    def _visible(self, g):
+        """Titel der Gruppe, die angezeigt werden (ohne andere Versionen, wenn ausgeblendet)."""
+        return g.real_tracks if self.cb_hide.isChecked() else g.tracks
+
     def _fill(self):
         self.tree.blockSignals(True)
         self.tree.clear()
         bold = QFont()
         bold.setBold(True)
-        for gi, g in enumerate(self.groups, 1):
-            best = g.best
+        italic = QFont()
+        italic.setItalic(True)
+        gi = 0
+        self.n_hidden_groups = 0
+        for g in self.groups:
+            shown = self._visible(g)
+            if len(shown) < 2:
+                self.n_hidden_groups += 1
+                continue
+            gi += 1
+            real = [t for t in shown if t.id not in g.other_versions]
+            n_other = len(shown) - len(real)
+            best = real[0] if real else shown[0]
             reasons = " + ".join(REASON_LABEL.get(r, r) for r in g.reason.split(" + "))
             sim = f" · {g.similarity * 100:.0f} % ähnlich" if g.similarity and "fingerprint" in g.reason else ""
-            save = sum(t.size or 0 for t in g.tracks) - (best.size or 0)
-            head = QTreeWidgetItem([f"#{gi}", best.display_artist, best.display_title, "", "", "", "", "",
-                                    f"{len(g.tracks)} Dateien · {reasons}{sim} · bis {format_size(save)} frei"])
+            save = sum(t.size or 0 for t in real) - (best.size or 0) if len(real) > 1 else 0
+            info = f"{len(shown)} Dateien · {reasons}{sim}"
+            if n_other:
+                info += f" · davon {n_other} andere Version" + ("en" if n_other > 1 else "")
+            info += f" · bis {format_size(save)} frei" if len(real) > 1 else " · keine echten Duplikate"
+            head = QTreeWidgetItem([f"#{gi}", best.display_artist, best.display_title,
+                                    g.version.get(best.id, "") or "", "", "", "", "", "", info])
             for c in range(len(HEADERS)):
                 head.setFont(c, bold)
                 head.setBackground(c, QBrush(QColor(C["panel2"])))
@@ -247,11 +353,15 @@ class DuplicatesDialog(QDialog):
             head.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
             head.setData(0, Qt.UserRole + 1, g)
             self.tree.addTopLevelItem(head)
-            oldest = min((t.created for t in g.tracks if t.created), default=None)
-            for t in g.tracks:
+            oldest = min((t.created for t in real if t.created), default=None)
+            for t in shown:
+                other = g.other_versions.get(t.id)
                 pl = self.rb_info.get(t.id)
                 rb_text = "" if pl is None else (f"● {len(pl)}" if pl else "●")
-                it = QTreeWidgetItem(["", t.display_artist, t.display_title, format_duration(t.duration),
+                ver = g.version.get(t.id, "")
+                it = QTreeWidgetItem(["", t.display_artist, t.display_title,
+                                      ("≠ " + other) if other else (ver or "Original"),
+                                      format_duration(t.duration),
                                       str(round(t.bitrate / 1000)) if t.bitrate else "",
                                       format_date(t.created), "", rb_text, t.folder])
                 it.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemIsUserCheckable)
@@ -267,19 +377,54 @@ class DuplicatesDialog(QDialog):
                     it.setForeground(COL_RB, QBrush(QColor(C["ok"])))
                     it.setToolTip(COL_RB, "In rekordbox" + (":\n• " + "\n• ".join(pl[:12]) if pl else
                                                             " (in keiner Playlist)"))
-                if t.created and t.created == oldest and len(g.tracks) > 1:
-                    it.setToolTip(COL_CREATED, "Älteste Datei dieser Gruppe")
-                if t is best:
-                    it.setText(COL_MARK, "★")
-                    it.setForeground(COL_MARK, QBrush(QColor(C["ok"])))
-                    it.setToolTip(COL_MARK, "Beste Qualität in dieser Gruppe")
+                if other:
+                    tip = ("Wahrscheinlich eine andere Version (" + other + ") – wird nicht automatisch "
+                           "zum Löschen markiert. Bei Bedarf von Hand markieren.")
+                    for c in (COL_ARTIST, COL_TITLE, COL_LEN, COL_KBPS, COL_CREATED, COL_PATH):
+                        it.setForeground(c, QBrush(QColor(C["text3"])))
+                    it.setForeground(COL_VERSION, QBrush(QColor(C["accent2"])))
+                    it.setFont(COL_VERSION, italic)
+                    it.setToolTip(COL_VERSION, tip)
+                    it.setText(COL_MARK, "≠")
+                    it.setForeground(COL_MARK, QBrush(QColor(C["accent2"])))
+                    it.setToolTip(COL_MARK, tip)
+                else:
+                    if not ver:
+                        it.setForeground(COL_VERSION, QBrush(QColor(C["text3"])))
+                    if t.created and t.created == oldest and len(real) > 1:
+                        it.setToolTip(COL_CREATED, "Älteste Datei dieser Gruppe")
+                    if t is best and len(real) > 1:
+                        it.setText(COL_MARK, "★")
+                        it.setForeground(COL_MARK, QBrush(QColor(C["ok"])))
+                        it.setToolTip(COL_MARK, "Beste Qualität in dieser Gruppe")
                 head.addChild(it)
             head.setExpanded(True)
         self.tree.blockSignals(False)
         self._update_summary()
+        if not gi:
+            extra = []
+            if getattr(self, "n_ignored", 0):
+                extra.append(f"{self.n_ignored} Gruppen als „Kein Duplikat“ ausgeblendet")
+            if self.n_hidden_groups:
+                extra.append(f"{self.n_hidden_groups} Gruppen enthalten nur andere Versionen")
+            self.summary.setText("Keine Duplikate gefunden." + (f" ({'; '.join(extra)})" if extra else ""))
+        self._sync_play_ui()
+
+    def _reclassify(self):
+        """Schwellen geändert → Gruppen neu einordnen, ohne neu zu suchen."""
         if not self.groups:
-            extra = f" ({self.n_ignored} Gruppen als „Kein Duplikat“ ausgeblendet)" if getattr(self, "n_ignored", 0) else ""
-            self.summary.setText("Keine Duplikate gefunden." + extra)
+            return
+        a, p = self.sp_vabs.value(), self.sp_vpct.value()
+        self.s.set("dup/version_abs", a)
+        self.s.set("dup/version_pct", p)
+        for g in self.groups:
+            duplicates.classify_versions(g, a, p, g.identical_of)
+        self._fill()
+
+    def _hide_changed(self):
+        self.s.set("dup/hide_versions", self.cb_hide.isChecked())
+        if self.groups:
+            self._fill()
 
     # --- Markieren ---------------------------------------------------------
     def _children(self):
@@ -300,9 +445,13 @@ class DuplicatesDialog(QDialog):
         self.tree.blockSignals(True)
         for head, kids in self._children():
             g = head.data(0, Qt.UserRole + 1)
-            keep = pick_keep(g.tracks, rule, self.rb_info, folder)
+            real = g.real_tracks
+            keep = pick_keep(real, rule, self.rb_info, folder) if len(real) > 1 else None
             for it in kids:
-                it.setCheckState(COL_MARK, Qt.Unchecked if it.data(0, Qt.UserRole) is keep else Qt.Checked)
+                t = it.data(0, Qt.UserRole)
+                # andere Versionen nie automatisch markieren
+                mark = keep is not None and t is not keep and t.id not in g.other_versions
+                it.setCheckState(COL_MARK, Qt.Checked if mark else Qt.Unchecked)
         self.tree.blockSignals(False)
         self._update_summary()
 
@@ -324,10 +473,18 @@ class DuplicatesDialog(QDialog):
 
     def _update_summary(self, *_):
         m = self.marked()
-        n_files = sum(len(g.tracks) for g in self.groups)
+        heads = [h for h, _k in self._children()]
+        n_files = sum(k for k in (h.childCount() for h in heads))
+        n_other = sum(1 for h, kids in self._children() for it in kids
+                      if it.data(0, Qt.UserRole).id in h.data(0, Qt.UserRole + 1).other_versions)
         size = sum(t.size or 0 for t in m)
-        self.summary.setText(f"{len(self.groups)} Gruppen · {n_files} Dateien · "
-                             f"{len(m)} markiert ({format_size(size)} werden frei)")
+        txt = f"{len(heads)} Gruppen · {n_files} Dateien · "
+        if n_other:
+            txt += f"{n_other} andere Versionen (≠, werden nicht automatisch markiert) · "
+        elif self.cb_hide.isChecked() and any(g.other_versions for g in self.groups):
+            n = sum(len(g.other_versions) for g in self.groups)
+            txt += f"{n} andere Versionen ausgeblendet · "
+        self.summary.setText(txt + f"{len(m)} markiert ({format_size(size)} werden frei)")
         self.btn_delete.setEnabled(bool(m))
         self.btn_move.setEnabled(bool(m))
 
@@ -368,13 +525,84 @@ class DuplicatesDialog(QDialog):
             lib.close()
         self.n_ignored = 0
 
-    # --- Aktionen ----------------------------------------------------------
+    # --- Anhören -------------------------------------------------------------
+    def _current_track(self):
+        it = self.tree.currentItem()
+        return it.data(0, Qt.UserRole) if it is not None else None
+
+    def _is_current(self, t):
+        p = self.player
+        return bool(p is not None and t is not None and p.track is not None and p.track.path == t.path)
+
     def _play_item(self, it, *_):
         if it is None:
             return
         t = it.data(0, Qt.UserRole)
         if t:
+            self._started_here = True
             self.play_requested.emit(t)
+            self._sync_play_ui()
+
+    def toggle_play(self):
+        """Anhören / Pause / Weiter für den ausgewählten Titel."""
+        t = self._current_track()
+        p = self.player
+        if t is not None and not self._is_current(t):
+            self._play_item(self.tree.currentItem())
+        elif p is not None and p.track is not None:
+            p.toggle()
+        elif t is not None:
+            self._play_item(self.tree.currentItem())
+        self._sync_play_ui()
+
+    def stop_play(self):
+        if self.player is not None:
+            self.player.stop()
+        self._sync_play_ui()
+
+    def _on_play_state(self, playing):
+        self._sync_play_ui()
+
+    def _on_play_pos(self, ms, dur):
+        if not self.mp_seek.isSliderDown():
+            if self.mp_seek.maximum() != dur:
+                self.mp_seek.setRange(0, max(0, dur))
+            self.mp_seek.setValue(ms)
+        self.mp_time.setText(f"{format_duration(ms / 1000) or '0:00'} / {format_duration(dur / 1000) or '0:00'}")
+
+    def _sync_play_ui(self):
+        p = self.player
+        playing = bool(p is not None and p.is_playing())
+        t = self._current_track()
+        sel_playing = playing and (t is None or self._is_current(t))
+        self.b_play.setIcon(icon("pause" if sel_playing else "play"))
+        self.b_play.setText(" Pause" if sel_playing else " Anhören")
+        self.mp_play.setIcon(icon("pause" if playing else "play"))
+        has = p is not None and p.track is not None
+        self.b_stop.setEnabled(has)
+        self.mp_stop.setEnabled(has)
+        self.mp_seek.setEnabled(has)
+        if has:
+            self.mp_title.setText(f"{p.track.display_artist} – {p.track.display_title}")
+        else:
+            self.mp_title.setText("Doppelklick auf einen Titel oder „Anhören“ zum Abspielen")
+
+    def done(self, r):
+        """Beim Schließen: Wiedergabe aus diesem Dialog beenden, Player wieder normal weiterspielen lassen."""
+        p = self.player
+        if p is not None:
+            if self._started_here:
+                p.stop()
+            if self._prev_auto is not None:
+                p.auto_advance = self._prev_auto
+            for sig, slot in ((p.state_changed, self._on_play_state), (p.position_changed, self._on_play_pos)):
+                try:
+                    sig.disconnect(slot)
+                except (RuntimeError, TypeError):
+                    pass
+        super().done(r)
+
+    # --- Aktionen ----------------------------------------------------------
 
     def _reveal(self):
         it = self.tree.currentItem()
@@ -417,7 +645,10 @@ class DuplicatesDialog(QDialog):
         for g in self.groups:
             rest = [t for t in g.tracks if t.id not in deleted_ids]
             if len(rest) >= 2:
-                new_groups.append(duplicates.DuplicateGroup(g.reason, rest, g.similarity))
+                ng = duplicates.DuplicateGroup(g.reason, rest, g.similarity)
+                ng.identical_of = {k: v for k, v in g.identical_of.items() if k not in deleted_ids}
+                duplicates.classify_versions(ng, self.sp_vabs.value(), self.sp_vpct.value(), ng.identical_of)
+                new_groups.append(ng)
         self.groups = new_groups
         self.tracks = [t for t in self.tracks if t.id not in deleted_ids]
         self._fill()

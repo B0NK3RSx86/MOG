@@ -50,6 +50,8 @@ class PlayerBar(QWidget):
     request_next = Signal()
     request_prev = Signal()
     now_playing = Signal(object)    # Track oder None
+    state_changed = Signal(bool)    # spielt?
+    position_changed = Signal(int, int)   # Position, Dauer (ms)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -138,6 +140,7 @@ class PlayerBar(QWidget):
         self.retheme()
 
         self.player = None   # wird beim ersten Abspielen erzeugt (schnellerer Start)
+        self.auto_advance = True   # am Titelende zum nächsten Titel der Liste (aus im Duplikat-Dialog)
         self.audio = None
         self.device_id = ""
 
@@ -297,6 +300,7 @@ class PlayerBar(QWidget):
         if not self._seeking:
             self.seek.setValue(ms)
         self.lbl_pos.setText(format_duration(ms / 1000) or "0:00")
+        self.position_changed.emit(ms, self.player.duration() if self.player else 0)
 
     def _on_dur(self, ms):
         self.seek.setRange(0, ms)
@@ -305,10 +309,14 @@ class PlayerBar(QWidget):
     def _on_state(self, state):
         playing = state == QMediaPlayer.PlayingState
         self.btn_play.setIcon(icon("pause" if playing else "play", "#FFFFFF"))
+        self.state_changed.emit(playing)
 
     def _on_status(self, status):
         if status == QMediaPlayer.EndOfMedia:
-            self.request_next.emit()
+            if self.auto_advance:
+                self.request_next.emit()
+            else:
+                self.state_changed.emit(False)
 
     def _on_error(self, err, msg=""):
         if err != QMediaPlayer.NoError:
@@ -339,6 +347,10 @@ class PlayerBar(QWidget):
             self.audio.setMuted(m)
             self.btn_mute.setProperty("icon_name", "mute" if m else "volume")
             self.btn_mute.setIcon(icon("mute" if m else "volume"))
+
+    def set_position(self, ms):
+        if self.player:
+            self.player.setPosition(int(ms))
 
     def seek_relative(self, seconds):
         if self.player:

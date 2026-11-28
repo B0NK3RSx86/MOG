@@ -1496,7 +1496,7 @@ class MainWindow(QMainWindow):
         if not tracks:
             QMessageBox.information(self, "Duplikate", "Die Bibliothek ist leer.")
             return
-        dlg = DuplicatesDialog(tracks, self.s, self.db_path, self, rb_info=self.model.rb_info)
+        dlg = DuplicatesDialog(tracks, self.s, self.db_path, self, rb_info=self.model.rb_info, player=self.player)
         dlg.play_requested.connect(self.play)
         dlg.delete_requested.connect(lambda ts: dlg.remove_deleted(self._delete_tracks(ts, ask=True)))
         dlg.move_requested.connect(lambda ts, folder: dlg.remove_deleted(self._move_tracks(ts, folder)))

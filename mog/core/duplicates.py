@@ -6,11 +6,68 @@ import unicodedata
 from collections import defaultdict
 
 from .formats import get_format
+from .track import format_duration
 
 _FEAT = re.compile(r"\s*[\(\[]?\s*\b(feat\.?|ft\.?|featuring)\s+[^\)\]]*[\)\]]?", re.I)
 _BRACKETS = re.compile(r"[\(\[][^\)\]]*[\)\]]")
 _MIX_WORDS = re.compile(r"\b(original|extended|radio|club|album|single)\s+(mix|edit|version)\b", re.I)
 _NON_ALNUM = re.compile(r"[^0-9a-z]+")
+
+# Versionsangaben im Titel – in Klammern oder nach einem Bindestrich („Titel - XY Remix“)
+_VERSION_WORDS = re.compile(
+    r"\b(re-?mix(es|ed)?|rmx|mix|edit|mash-?up|bootleg|re-?work|re-?fix|re-?edit|flip|vip|"
+    r"a\s?capp?ella|instrumental|dub|live|remaster(ed)?|version|reprise|cover|re-?make|rerub|"
+    r"extended|radio|club|clean|dirty|explicit)\b", re.I)
+# gilt als „keine Angabe“ (= Original)
+_ORIGINAL = re.compile(r"^\s*(original(\s+(mix|version|edit))?|album\s+(version|mix)|single\s+version|"
+                       r"main\s+mix)?\s*$", re.I)
+_DASH = re.compile(r"\s+[-–—]\s+")
+_BRACKET_SEG = re.compile(r"[\(\[]([^\)\]]*)[\)\]]")
+_KEY_FILLER = {"mix", "version", "the", "a", "and"}
+
+
+def version_label(title):
+    """Versionsangabe aus dem Titel in Anzeigeform, z. B. „Extended Mix“ oder „XY Remix“.
+    Leer = Original bzw. keine Angabe („Original Mix“ zählt als keine Angabe)."""
+    if not title:
+        return ""
+    t = _FEAT.sub(" ", title)
+    parts = []
+    for m in _BRACKET_SEG.finditer(t):
+        seg = " ".join(m.group(1).split())
+        if seg and _VERSION_WORDS.search(seg) and not _ORIGINAL.match(seg):
+            parts.append(seg)
+    rest = _BRACKET_SEG.sub(" ", t)
+    segs = _DASH.split(rest)
+    if len(segs) > 1:
+        last = " ".join(segs[-1].split())
+        if last and len(last.split()) <= 6 and _VERSION_WORDS.search(last) and not _ORIGINAL.match(last):
+            parts.append(last)
+    return " · ".join(dict.fromkeys(parts))
+
+
+def version_key(label):
+    """Vergleichsschlüssel: „Extended Mix“ = „Extended Version“ = „extended“."""
+    if not label:
+        return ""
+    t = unicodedata.normalize("NFKD", label)
+    t = "".join(c for c in t if not unicodedata.combining(c)).lower()
+    t = t.replace("re-mix", "remix").replace("rmx", "remix").replace("mash-up", "mashup") \
+        .replace("re-edit", "reedit").replace("re-work", "rework").replace("acappella", "acapella") \
+        .replace("a cappella", "acapella").replace("a capella", "acapella").replace("remastered", "remaster")
+    words = [w for w in _NON_ALNUM.split(t) if w and w not in _KEY_FILLER]
+    return " ".join(sorted(set(words)))
+
+
+def _strip_dash_version(text, all_versions):
+    segs = _DASH.split(text)
+    if len(segs) > 1:
+        last = segs[-1].strip()
+        if _ORIGINAL.match(last) and last:
+            return " - ".join(segs[:-1])
+        if all_versions and _VERSION_WORDS.search(last) and len(last.split()) <= 6:
+            return " - ".join(segs[:-1])
+    return text
 
 
 def normalize(text, ignore_mix=False):
@@ -20,11 +77,12 @@ def normalize(text, ignore_mix=False):
     t = "".join(c for c in t if not unicodedata.combining(c)).lower()
     t = t.replace("&", " and ").replace("+", " and ")
     t = _FEAT.sub(" ", t)
+    t = _strip_dash_version(t, ignore_mix)
     if ignore_mix:
         t = _BRACKETS.sub(" ", t)
     else:
-        # "(Original Mix)" ist gleichbedeutend mit keiner Angabe
-        t = re.sub(r"[\(\[]\s*original\s+mix\s*[\)\]]", " ", t)
+        # „(Original Mix)“, „(Album Version)“ … sind gleichbedeutend mit keiner Angabe
+        t = _BRACKET_SEG.sub(lambda m: " " if _ORIGINAL.match(m.group(1)) else m.group(0), t)
     t = _NON_ALNUM.sub(" ", t)
     t = re.sub(r"\bthe\b", " ", t)
     return " ".join(t.split())
@@ -55,10 +113,61 @@ class DuplicateGroup:
         self.reason = reason          # "tags" | "identisch" | "fingerprint"
         self.tracks = sorted(tracks, key=quality_score, reverse=True)
         self.similarity = similarity
+        self.version = {}             # track_id -> Versionsangabe ("" = Original)
+        self.other_versions = {}      # track_id -> Begründung („XY Remix · Länge +1:20“)
+        self.ref_version = ""         # Versionsangabe der echten Duplikate
+        self.identical_of = {}        # track_id -> Nr. der Gruppe byte-identischer Dateien
 
     @property
     def best(self):
         return self.tracks[0]
+
+    @property
+    def real_tracks(self):
+        """Titel ohne die als „andere Version“ erkannten."""
+        return [t for t in self.tracks if t.id not in self.other_versions]
+
+
+def _len_differs(a, b, abs_s, pct):
+    da, db = a.duration or 0, b.duration or 0
+    if not da or not db:
+        return False
+    return abs(da - db) > max(abs_s, pct / 100.0 * max(da, db))
+
+
+def classify_versions(group, abs_s=10.0, pct=5.0, identical_of=None):
+    """Erkennt in einer Gruppe Titel, die wahrscheinlich eine andere Version sind
+    (andere Versionsangabe im Titel und/oder deutlich andere Laufzeit).
+    Byte-identische Dateien gelten immer als echte Duplikate."""
+    identical_of = identical_of or {}
+    ts = group.tracks
+    label = {t.id: version_label(t.title) for t in ts}
+    key = {tid: version_key(lb) for tid, lb in label.items()}
+    group.version = label
+    ref, members = None, []
+    for r in ts:                          # nach Qualität sortiert → bei Gleichstand die bessere Datei
+        m = [t for t in ts if key[t.id] == key[r.id] and not _len_differs(t, r, abs_s, pct)]
+        if len(m) > len(members):
+            ref, members = r, m
+    ref_ids = {t.id for t in members}
+    for t in ts:                          # identischer Inhalt wie ein echtes Duplikat → gehört dazu
+        h = identical_of.get(t.id)
+        if h is not None and any(identical_of.get(x) == h for x in ref_ids):
+            ref_ids.add(t.id)
+    others = {}
+    for t in ts:
+        if t.id in ref_ids:
+            continue
+        why = []
+        if key[t.id] != key[ref.id]:
+            why.append(label[t.id] or "Original")
+        if _len_differs(t, ref, abs_s, pct):
+            d = (t.duration or 0) - (ref.duration or 0)
+            why.append(f"Länge {'+' if d > 0 else '−'}{format_duration(abs(d))}")
+        others[t.id] = " · ".join(why) or "andere Version"
+    group.other_versions = others
+    group.ref_version = label[ref.id] if ref else ""
+    return group
 
 
 def _cluster_by_duration(tracks, tol):
@@ -250,7 +359,7 @@ def merge_groups(*group_lists):
 
 def run_search(tracks, use_tags=True, use_identical=True, use_fingerprint=False, lib=None,
                fpcalc=None, duration_tol=2.0, ignore_mix=False, threshold=0.85,
-               progress=None, cancel=None):
+               progress=None, cancel=None, version_abs=10.0, version_pct=5.0):
     """Kombinierbare Suchmethoden; Ergebnisse werden zu Gruppen zusammengeführt."""
     cancel = cancel or threading.Event()
     results = []
@@ -278,10 +387,19 @@ def run_search(tracks, use_tags=True, use_identical=True, use_fingerprint=False,
         if progress:
             progress(0, 0, "Vergleiche Tags …")
         results.append(find_by_tags(tracks, duration_tol, ignore_mix))
+    identical_of = {}
     if use_identical and not cancel.is_set():
-        results.append(find_identical(
+        ident = find_identical(
             tracks, get_hash,
-            (lambda d, t: progress(d, t, "Prüfe identische Dateien")) if progress else None, cancel))
+            (lambda d, t: progress(d, t, "Prüfe identische Dateien")) if progress else None, cancel)
+        for gi, g in enumerate(ident):
+            for t in g.tracks:
+                identical_of[t.id] = gi
+        results.append(ident)
     if use_fingerprint and fpcalc and not cancel.is_set():
         results.append(find_by_fingerprint(tracks, get_fp, threshold, progress, cancel))
-    return merge_groups(*results)
+    groups = merge_groups(*results)
+    for g in groups:
+        g.identical_of = {t.id: identical_of[t.id] for t in g.tracks if t.id in identical_of}
+        classify_versions(g, version_abs, version_pct, g.identical_of)
+    return groups

@@ -134,6 +134,7 @@ QToolButton#HeaderButton:pressed {{ background: {C['border']}; }}
 QToolButton#HeaderButton::menu-indicator {{ image: none; }}
 
 QLabel#VersionLabel {{ color: {C['text3']}; font-size: 11px; font-weight: 600; padding: 0 0 9px 4px; }}
+QFrame#MiniPlayer {{ background: {C['panel2']}; border: 1px solid {C['border']}; border-radius: 8px; }}
 QPushButton#UpdatePill {{ background: {C['accent2']}; color: #FFFFFF; border: none; border-radius: 10px;
     padding: 3px 11px; font-size: 11px; font-weight: 700; margin: 0 0 7px 8px; }}
 QPushButton#UpdatePill:hover {{ background: {C['accent']}; }}

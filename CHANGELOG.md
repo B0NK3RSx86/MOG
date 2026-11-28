@@ -1,5 +1,14 @@
 # Änderungen
 
+## 1.2.0
+- **Duplikatsuche erkennt andere Versionen:**
+  - Die Versionsangabe wird aus dem Titel gelesen – Remix, Extended/Club/Radio/Dub Mix, Edit, Mashup, Bootleg, Rework, VIP, Acapella, Instrumental, Live, Remaster usw., egal ob in Klammern oder nach einem Bindestrich („Titel - XY Remix“). „Original Mix“ und „Album Version“ zählen als keine Angabe.
+  - Bei allen Suchverfahren (auch Audio-Fingerabdruck) wird die Länge geprüft: weicht sie um mehr als 10 s bzw. 5 % ab (einstellbar, der größere Wert zählt), ist es wahrscheinlich eine andere Version.
+  - Solche Titel stehen in ihrer Gruppe mit „≠“ und der Begründung in der neuen Spalte „Version“ (z. B. „≠ Radio Edit · Länge −2:36“), werden nie automatisch zum Löschen markiert und lassen sich mit „Andere Versionen ausblenden“ ganz ausblenden. Gruppen, die nur aus verschiedenen Versionen bestehen, sind als „keine echten Duplikate“ gekennzeichnet.
+  - Als „echt“ gilt die Version, die in der Gruppe am häufigsten vorkommt; byte-identische Dateien bleiben immer echte Duplikate.
+  - Geänderte Schwellen wirken sofort, ohne neue Suche.
+- **Anhören im Duplikat-Dialog:** Player-Leiste mit Abspielen/Pause, Stopp, Spulen und Zeit; „Anhören“ wird beim laufenden Titel zu „Pause“; Leertaste = Pause/Weiter; Doppelklick spielt eine Zeile. Am Titelende springt die Wiedergabe nicht mehr zum nächsten Titel der Hauptliste, beim Schließen des Dialogs stoppt sie.
+
 ## 1.1.0
 - **Lautstärke angleichen** (Analyse → „Lautheit messen“ und „Lautstärke angleichen …“, auch per Rechtsklick):
   - Messung nach EBU R128: integrierte Lautheit (LUFS), True Peak und Dynamik – mehrere Titel parallel. Neue Spalte „Lautheit“.

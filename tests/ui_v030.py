@@ -110,7 +110,7 @@ print("Umbenennen + rekordbox-Pfad OK")
 
 # --- Duplikat-Dialog: Spalten, Regel „älteste“, „Kein Duplikat“
 from mog.ui.duplicates_dialog import COL_CREATED, DuplicatesDialog, HEADERS  # noqa: E402
-assert HEADERS[1:6] == ["Artist", "Titel", "Länge", "kbps", "Erstellt"], HEADERS
+assert HEADERS[1:7] == ["Artist", "Titel", "Version", "Länge", "kbps", "Erstellt"], HEADERS
 dd = DuplicatesDialog(w.model.all, w.s, w.db_path, w, rb_info=w.model.rb_info)
 dd.cb_tags.setChecked(True)
 dd.cb_ident.setChecked(True)
