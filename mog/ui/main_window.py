@@ -20,6 +20,7 @@ from mog.core.track import format_bpm, format_duration, format_size
 from .convert_dialog import ConvertDialog
 from .dialogs import DeleteDialog, SettingsDialog, VolumeDialog, run_task
 from .duplicates_dialog import DuplicatesDialog
+from .fp_background import FingerprintBackground
 from .loudness_dialog import MODE_RG, LoudnessDialog, backup_target
 from .icons import icon, logo_pixmap, placeholder_cover, svg_pixmap
 from .online_dialog import OnlineTagDialog
@@ -376,6 +377,16 @@ class MainWindow(QMainWindow):
         for w in (self.scan_label, self.scan_bar, self.scan_cancel):
             sb.addPermanentWidget(w)
             w.hide()
+        # Fingerabdrücke im Hintergrund (Klick = pausieren/fortsetzen)
+        self.fp_label = QPushButton("")
+        self.fp_label.setObjectName("FpStatus")
+        self.fp_label.setFlat(True)
+        self.fp_label.setCursor(Qt.PointingHandCursor)
+        self.fp_label.setFixedHeight(22)
+        self.fp_label.hide()
+        self.fp_label.clicked.connect(lambda: self._toggle_fp_pause())
+        sb.addPermanentWidget(self.fp_label)
+        self._fp_counts = (0, 0)
         credit = QLabel(CREDIT)
         credit.setObjectName("Credit")
         sb.addPermanentWidget(credit)
@@ -614,6 +625,7 @@ class MainWindow(QMainWindow):
                                 "oder Dateien.\nDu kannst Ordner und Dateien auch einfach hierher ziehen.")
         self._update_counts()
         self.statusBar().showMessage(f"Bibliothek geladen ({time.time() - t0:.1f} s)", 4000)
+        QTimer.singleShot(8000, lambda: self._start_fp_background())
         QTimer.singleShot(300, self._quick_check_bg)
         if self.s.get("rekordbox/autoload") and self.rb is None:
             QTimer.singleShot(800, self._autoload_rekordbox)
@@ -836,6 +848,7 @@ class MainWindow(QMainWindow):
     def _scan_done(self, res):
         for w in (self.scan_label, self.scan_bar, self.scan_cancel):
             w.hide()
+        QTimer.singleShot(4000, lambda: self._start_fp_background())
         for tid in res.missing_ids:
             t = self.model.by_id.get(tid)
             if t:
@@ -1612,9 +1625,67 @@ class MainWindow(QMainWindow):
                                      8000)
         return ids
 
+    # ------------------------------------------------------------------ Fingerabdrücke im Hintergrund
+    def _ensure_fp_background(self):
+        if getattr(self, "fp_bg", None) is None:
+            from mog.core import fingerprint as fpmod
+            self.fp_bg = FingerprintBackground(
+                self.db_path, lambda: fpmod.find_fpcalc(self.s.get("tools/fpcalc") or None), self._fp_busy, self)
+            self.fp_bg.counts.connect(self._fp_progress)
+            self.fp_bg.finished_all.connect(self._fp_finished)
+            self._fp_timer = QTimer(self, interval=1000)
+            self._fp_timer.timeout.connect(self.fp_bg.refresh_busy)
+            self._fp_timer.start()
+        return self.fp_bg
+
+    def _fp_busy(self):
+        """Hintergrund pausiert, solange Musik läuft, eingelesen wird oder ein Fenster/Fortschritt offen ist."""
+        from PySide6.QtWidgets import QApplication
+
+        from . import dialogs as dlgmod
+        return (self.player.is_playing() or dlgmod.BUSY[0] > 0
+                or (self.scan_thread is not None and self.scan_thread.isRunning())
+                or QApplication.activeModalWidget() is not None)
+
+    def _start_fp_background(self):
+        if not self.s.get("dup/fp_background") or self._closing_ok:
+            return
+        bg = self._ensure_fp_background()
+        if not bg.running():
+            bg.start()
+
+    def _fp_progress(self, have, total):
+        self._fp_counts = (have, total)
+        if total <= 0 or have >= total:
+            self.fp_label.hide()
+            return
+        pct = have * 100 // total
+        state = " · pausiert" if self.fp_bg.user_paused else ""
+        self.fp_label.setText(f"◐ Fingerabdrücke {pct} %{state}")
+        self.fp_label.setToolTip(
+            f"MOG berechnet im Hintergrund die Audio-Fingerabdrücke für die Duplikatsuche: "
+            f"{have:,} von {total:,} Titeln.\n".replace(",", ".")
+            + "Läuft mit niedriger Priorität und pausiert automatisch, solange Musik spielt oder eingelesen "
+            "wird.\nKlicken zum " + ("Fortsetzen." if self.fp_bg.user_paused else "Pausieren.")
+            + " Abschalten: Extras → Einstellungen → Encoder.")
+        self.fp_label.show()
+
+    def _fp_finished(self):
+        self.fp_label.hide()
+
+    def _toggle_fp_pause(self):
+        bg = self._ensure_fp_background()
+        bg.set_paused(not bg.user_paused)
+        self._fp_progress(*self._fp_counts)
+
     def open_settings(self):
         dlg = SettingsDialog(self.s, self)
         if dlg.exec():
+            if self.s.get("dup/fp_background"):
+                QTimer.singleShot(1000, lambda: self._start_fp_background())
+            elif getattr(self, "fp_bg", None) is not None:
+                self.fp_bg.stop()
+                self.fp_label.hide()
             self.player.set_device_id(self.s.get("audio/device"))
             if getattr(dlg, "theme_changed", False):
                 self.set_theme(dlg.new_theme)
@@ -1926,6 +1997,8 @@ class MainWindow(QMainWindow):
                     e.ignore()
                     return
         self._closing_ok = True
+        if getattr(self, "fp_bg", None) is not None:
+            self.fp_bg.stop()
         self.s.set("win/geometry", self.saveGeometry())
         self.s.set("win/header_v3", self.table.horizontalHeader().saveState())
         col, order = self.model.sort_state()

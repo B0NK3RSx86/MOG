@@ -93,7 +93,8 @@ class DuplicatesDialog(QDialog):
         self.cb_fp.setChecked(self.s.get("dup/fingerprint") and bool(self.fpcalc))
         self.cb_fp.setEnabled(bool(self.fpcalc))
         self.cb_fp.setToolTip("Findet auch falsch getaggte Kopien und andere Formate desselben Titels.\n"
-                              "Beim ersten Mal langsam (ca. 0,3–1 s je Datei), Ergebnisse werden gespeichert."
+                              "Mehrere Dateien parallel, Ergebnisse werden gespeichert – mit „Fingerabdrücke im Hintergrund\n"
+                              "vorberechnen“ (Einstellungen) startet die Suche praktisch ohne Wartezeit."
                               if self.fpcalc else
                               "fpcalc (Chromaprint) nicht gefunden – siehe Einstellungen → Encoder.")
         for w in (self.cb_tags, self.cb_ident, self.cb_fp):

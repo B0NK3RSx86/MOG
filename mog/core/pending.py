@@ -46,7 +46,7 @@ def commit(db_path, ids, progress=None, cancel=None, before_write=None):
                 pb = parse_bpm(b)
                 if pb and new.bpm and abs(pb - new.bpm) < 1:
                     new.bpm = pb
-            lib.upsert([new])
+            lib.upsert([new], keep_fingerprint=True)   # nur Tags geändert – Fingerabdruck bleibt gültig
             updated.append(new)
         if progress:
             progress(len(ids), len(ids), "")

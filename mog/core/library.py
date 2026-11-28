@@ -116,8 +116,11 @@ class Library:
         return {p: (i, s, m) for i, p, s, m in
                 self.con.execute("SELECT id, path, size, mtime FROM tracks")}
 
-    def upsert(self, tracks):
+    def upsert(self, tracks, keep_fingerprint=False):
         """Fügt Titel ein oder aktualisiert sie (Schlüssel: Pfad). Setzt track.id.
+
+        Der gespeicherte Fingerabdruck wird verworfen, wenn sich Größe oder Datum der Datei geändert
+        haben – außer bei keep_fingerprint=True (MOG hat selbst nur Tags geschrieben, Audio unverändert).
 
         Hat ein Titel vorgemerkte Änderungen, werden diese anschließend wieder darübergelegt,
         damit ein erneutes Einlesen sie nicht verdeckt.
@@ -125,10 +128,11 @@ class Library:
         cols = ", ".join(_DATA_COLS)
         qs = ", ".join("?" for _ in _DATA_COLS)
         upd = ", ".join(f"{c}=excluded.{c}" for c in _DATA_COLS if c != "path")
+        keep = "tracks.fingerprint" if keep_fingerprint else (
+            "CASE WHEN tracks.size=excluded.size AND tracks.mtime=excluded.mtime THEN tracks.fingerprint "
+            "ELSE NULL END")
         sql = (f"INSERT INTO tracks ({cols}) VALUES ({qs}) "
-               f"ON CONFLICT(path) DO UPDATE SET {upd}, fingerprint=CASE WHEN "
-               f"tracks.size=excluded.size AND tracks.mtime=excluded.mtime THEN tracks.fingerprint "
-               f"ELSE NULL END")
+               f"ON CONFLICT(path) DO UPDATE SET {upd}, fingerprint={keep}")
         with self.con:
             for t in tracks:
                 self.con.execute(sql, [getattr(t, c) for c in _DATA_COLS])
@@ -200,6 +204,38 @@ class Library:
         r = self.con.execute("SELECT fingerprint, fp_duration FROM tracks WHERE id=?",
                              (track_id,)).fetchone()
         return (r[0], r[1]) if r and r[0] else (None, None)
+
+    def fingerprint_ids(self, ids=None):
+        """IDs der Titel, für die schon ein Fingerabdruck gespeichert ist."""
+        rows = self.con.execute("SELECT id FROM tracks WHERE fingerprint IS NOT NULL").fetchall()
+        have = {r[0] for r in rows}
+        return have if ids is None else have & set(ids)
+
+    def iter_fingerprints(self, ids, chunk=900):
+        """Liefert (id, blob) gespeicherter Fingerabdrücke – stückweise, ohne alles in den Speicher zu laden."""
+        ids = list(ids)
+        for i in range(0, len(ids), chunk):
+            part = ids[i:i + chunk]
+            q = ",".join("?" * len(part))
+            for r in self.con.execute(f"SELECT id, fingerprint FROM tracks WHERE fingerprint IS NOT NULL "
+                                      f"AND id IN ({q})", part):
+                yield r[0], r[1]
+
+    def set_fingerprints(self, rows):
+        """rows: [(id, blob, dauer)] – gebündelt in einer Transaktion."""
+        with self.con:
+            self.con.executemany("UPDATE tracks SET fingerprint=?, fp_duration=? WHERE id=?",
+                                 [(blob, dur, tid) for tid, blob, dur in rows])
+
+    def missing_fingerprints(self, limit=200):
+        """Titel ohne Fingerabdruck (für die Vorberechnung im Hintergrund): [(id, pfad)]."""
+        return self.con.execute("SELECT id, path FROM tracks WHERE fingerprint IS NULL AND missing=0 "
+                                "ORDER BY id LIMIT ?", (limit,)).fetchall()
+
+    def fingerprint_counts(self):
+        """(mit Fingerabdruck, Titel insgesamt) – nur erreichbare Titel."""
+        r = self.con.execute("SELECT SUM(fingerprint IS NOT NULL), COUNT(*) FROM tracks WHERE missing=0").fetchone()
+        return int(r[0] or 0), int(r[1] or 0)
 
     def set_fingerprint(self, track_id, blob, duration):
         with self.con:

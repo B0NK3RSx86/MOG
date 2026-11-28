@@ -1,5 +1,16 @@
 # Änderungen
 
+## 1.3.0
+- **Duplikatsuche per Audio-Fingerabdruck deutlich schneller** (gemessen an echter Musik):
+  - Fingerabdrücke werden **parallel** berechnet (mehrere Dateien gleichzeitig, je nach Prozessorkernen) – mit Fortschritt und Restzeit.
+  - **Halbe Rechenzeit je Datei:** ausgewertet werden die ersten 60 statt 120 Sekunden. Gemessen: echte Duplikate bleiben bei 98,8–100 % Ähnlichkeit, verschiedene Titel bei höchstens 70 % – die Erkennung bleibt so zuverlässig wie vorher.
+  - **Im Hintergrund vorberechnen** (Standard: an): MOG berechnet die Fingerabdrücke, wenn es nichts zu tun hat – mit niedriger Priorität, automatisch pausiert, solange Musik läuft, eingelesen wird oder ein Fenster arbeitet. Anzeige unten rechts („◐ Fingerabdrücke 45 %“, Klick = pausieren/fortsetzen). Danach startet die Suche praktisch ohne Wartezeit. Abschaltbar unter Extras → Einstellungen → Encoder.
+  - **Neuer Vergleich** über einen Index mit Versatz-Erkennung: bleibt auch bei Hunderttausenden Titeln schnell (Test mit 350.000 Titeln: ~11 s) und braucht begrenzt Speicher.
+  - Gespeicherte Fingerabdrücke werden gesammelt geladen und gebündelt gespeichert.
+  - **Tags speichern behält die Fingerabdrücke** – bisher mussten sie nach jedem Speichern (z. B. nach BPM- oder Tonart-Analyse) neu berechnet werden. Ändert sich der Ton einer Datei, wird beim Einlesen weiterhin neu berechnet.
+- **Fehler behoben:** Kopien, deren Anfang um mehr als ~1 Sekunde gekürzt ist (z. B. Stille am Anfang entfernt), wurden per Fingerabdruck nicht als Duplikat erkannt (nur ~75 % Ähnlichkeit). Jetzt wird der Versatz automatisch gefunden.
+- Dateien, für die kein Fingerabdruck berechnet werden kann, werden gemerkt und nicht bei jeder Suche erneut versucht.
+
 ## 1.2.1 – Sicherheitsupdate
 Ergebnis einer Sicherheitsprüfung des gesamten Programms. Empfohlen für alle.
 - **Update-Funktion abgesichert:** Jedes heruntergeladene Update wird vor dem Start gegen die SHA-256-Prüfsumme geprüft, die GitHub für die Release-Datei angibt – eine beschädigte oder veränderte Datei wird verworfen und nie gestartet. Geladen wird nur von den Release-Adressen dieses Projekts über HTTPS; Dateinamen werden geprüft, der Download landet in einem privaten temporären Ordner und wird unmittelbar vor dem Start noch einmal geprüft.

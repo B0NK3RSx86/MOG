@@ -58,7 +58,13 @@ def _selftest(out_path):
         a, b = x.create_playlist(None, "A"), x.create_playlist(None, "B")
         x.move_tracks(a, b, [])
         import numpy  # noqa: F401  (für WAV/AIFF-Pegel)
-        return (f"{__version__}, Tonart {keydetect.to_camelot('A minor')}, "
+        import numpy as np
+
+        from mog.core import duplicates
+        base = np.random.default_rng(7).integers(0, 2 ** 32, 300, dtype=np.uint64).astype(np.uint32)
+        cand = duplicates.fingerprint_candidates([(1, base), (2, base[5:])])
+        assert (1, 2) in cand and cand[(1, 2)][0] == -5, cand
+        return (f"{__version__}, Tonart {keydetect.to_camelot('A minor')}, Fingerabdruck-Index OK, "
                 f"Lautheit {loudness.method_for('MP3')}/{loudness.method_for('FLAC')}")
 
     def keychain():

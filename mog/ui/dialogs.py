@@ -147,8 +147,19 @@ class ProgressDialog(QDialog):
             self.detail.setText(text)
 
 
+BUSY = [0]     # laufende Aufgaben mit Fortschrittsfenster (Hintergrund-Fingerabdrücke pausieren dann)
+
+
 def run_task(parent, title, fn, item_cb=None):
     """Startet fn in einem TaskThread mit modalem Fortschrittsdialog. Gibt Ergebnis oder None."""
+    BUSY[0] += 1
+    try:
+        return _run_task(parent, title, fn, item_cb)
+    finally:
+        BUSY[0] -= 1
+
+
+def _run_task(parent, title, fn, item_cb=None):
     from .workers import TaskThread
     dlg = ProgressDialog(title, parent)
     th = TaskThread(fn, parent)
@@ -275,6 +286,12 @@ class SettingsDialog(QDialog):
         self.lbl_fp.setObjectName("Hint")
         self.lbl_fp.setWordWrap(True)
         f.addRow("", self.lbl_fp)
+        self.cb_fpbg = QCheckBox("Fingerabdrücke im Hintergrund vorberechnen")
+        self.cb_fpbg.setChecked(self.s.get("dup/fp_background"))
+        self.cb_fpbg.setToolTip("Berechnet die Audio-Fingerabdrücke für die Duplikatsuche, wenn MOG nichts zu "
+                                "tun hat – mit niedriger Priorität; pausiert, solange Musik läuft oder eingelesen "
+                                "wird. Die Suche „Audio-Fingerabdruck“ startet danach ohne Wartezeit.")
+        f.addRow("", self.cb_fpbg)
         self.ed_ff.editingFinished.connect(self._check_tools)
         self.ed_fp.editingFinished.connect(self._check_tools)
         self._check_tools()
@@ -439,6 +456,7 @@ class SettingsDialog(QDialog):
         self.new_theme = self.cmb_theme.currentData()
         s.set("tools/ffmpeg", self.ed_ff.text().strip())
         s.set("tools/fpcalc", self.ed_fp.text().strip())
+        s.set("dup/fp_background", self.cb_fpbg.isChecked())
         s.set("online/contact", self.ed_contact.text().strip())
         s.set("online/discogs_token", self.ed_discogs.text().strip())
         s.set("online/spotify_id", self.ed_sp_id.text().strip())

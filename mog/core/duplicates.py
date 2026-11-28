@@ -2,8 +2,11 @@
 import hashlib
 import re
 import threading
+import time
 import unicodedata
 from collections import defaultdict
+
+import numpy as np
 
 from .formats import get_format
 from .track import format_duration
@@ -259,55 +262,234 @@ class _UnionFind:
             self.p[ra] = rb
 
 
-def find_by_fingerprint(tracks, get_fp, threshold=0.85, progress=None, cancel=None,
-                        min_shared_keys=6):
-    """Akustische Duplikate. get_fp(track) -> np.uint32-Array oder None."""
-    from .fingerprint import similarity
-    fps = {}
-    total = len(tracks)
-    for i, t in enumerate(tracks, 1):
+# --- Akustischer Fingerabdruck ---------------------------------------------------
+# Index über exakte 32-Bit-Werte des Fingerabdrucks mit Versatz-Abstimmung (seit 1.3.0):
+# Duplikate teilen in den ersten ~30 s mindestens ~76 exakt gleiche Werte im richtigen Versatz,
+# verschiedene Titel höchstens ~10 (gemessen an echter Musik). Damit findet MOG auch Kopien, deren
+# Anfang um einige Sekunden gekürzt ist, und muss nur noch wenige Kandidatenpaare genau vergleichen.
+FP_HEAD = 200          # Werte vom Anfang (~25 s), die in den Index kommen
+FP_SAMPLE_SHIFT = 30   # jeder 4. Wert (Auswahl per Hash – in allen Abdrücken dieselben Werte)
+FP_MIN_VOTES = 6       # gemeinsame Werte im selben Versatz, ab denen genau verglichen wird
+FP_CAP = 32            # Werte, die in mehr Titeln vorkommen (Stille, leise Stellen …), zählen nicht
+FP_EXACT_LIMIT = 4_000_000   # bis zu so vielen Rohpaaren direkt zählen, darüber mit Vorzählung
+_SKETCH_BITS = 26
+
+
+def _fp_sample(vals):
+    h = (vals.astype(np.uint64) * np.uint64(2654435761)) & np.uint64(0xFFFFFFFF)
+    return (h >> np.uint64(FP_SAMPLE_SHIFT)) == 0
+
+
+def _index_entries(heads, cancel=None):
+    """Sammelt (Wert, Titel, Position) der ausgewählten Werte – speichersparend in wachsenden Puffern."""
+    cap = 1 << 16
+    K = np.empty(cap, np.uint32)
+    I = np.empty(cap, np.int32)
+    P = np.empty(cap, np.int16)
+    n = 0
+    for k, (tid, fp) in enumerate(heads):
+        h = np.asarray(fp[:FP_HEAD], dtype=np.uint32)
+        p = np.flatnonzero(_fp_sample(h))
+        if not len(p):
+            continue
+        v, first = np.unique(h[p], return_index=True)
+        m = len(v)
+        if n + m > cap:
+            while n + m > cap:
+                cap *= 2
+            K, I, P = (np.resize(K, cap), np.resize(I, cap), np.resize(P, cap))
+        K[n:n + m] = v
+        I[n:n + m] = tid
+        P[n:n + m] = p[first]
+        n += m
+        if cancel is not None and k % 2000 == 0 and cancel.is_set():
+            return None
+    return K[:n], I[:n], P[:n]
+
+
+def _pair_chunks(K, I, P, cap, max_pairs=1_000_000):
+    """Erzeugt für alle Werte, die in 2…cap Titeln vorkommen, die Titelpaare (a, b, versatz) – in Stücken."""
+    order = np.argsort(K, kind="quicksort")
+    K, I, P = K[order], I[order], P[order]
+    cut = np.flatnonzero(K[1:] != K[:-1]) + 1
+    starts = np.r_[0, cut]
+    sizes = np.diff(np.r_[starts, len(K)])
+    for size in range(2, cap + 1):
+        st = starts[sizes == size]
+        if not len(st):
+            continue
+        iu, ju = np.triu_indices(size, 1)
+        per = len(iu)
+        step = max(1, max_pairs // per)
+        for c in range(0, len(st), step):
+            M = st[c:c + step, None] + np.arange(size)
+            a = I[M[:, iu]].ravel().astype(np.int64)
+            b = I[M[:, ju]].ravel().astype(np.int64)
+            d = (P[M[:, ju]].astype(np.int64) - P[M[:, iu]]).ravel()
+            swap = a > b
+            yield np.where(swap, b, a), np.where(swap, a, b), np.where(swap, -d, d)
+
+
+def _sketch_idx(a, b):
+    code = (a.astype(np.uint64) << np.uint64(32)) | b.astype(np.uint64)
+    sh = np.uint64(64 - _SKETCH_BITS)
+    h1 = (code * np.uint64(0x9E3779B97F4A7C15)) >> sh
+    h2 = ((code ^ np.uint64(0x5DEECE66D)) * np.uint64(0xC2B2AE3D27D4EB4F)) >> sh
+    return h1.astype(np.int64), h2.astype(np.int64)
+
+
+def _sketch_add(sk, idx):
+    u, c = np.unique(idx, return_counts=True)
+    sk[u] = np.minimum(sk[u].astype(np.uint32) + c, 65535).astype(np.uint16)
+
+
+def fingerprint_candidates(heads, min_votes=FP_MIN_VOTES, cap=FP_CAP, cancel=None):
+    """heads: iterierbar aus (track_id, np.uint32-Array). Gibt {(a, b): (versatz, stimmen)} zurück,
+    a < b, versatz so, dass b[i + versatz] ≈ a[i].
+
+    Speicher bleibt auch bei Hunderttausenden Titeln begrenzt: Rohpaare werden stückweise erzeugt;
+    werden es sehr viele, zählt eine kompakte Vorzählung (Count-Min-Sketch) je Titelpaar vor, und
+    genau gezählt werden nur Paare, die die Mindeststimmen erreichen können."""
+    ent = _index_entries(heads, cancel)
+    if ent is None or not len(ent[0]):
+        return {}
+    K, I, P = ent
+    kept_a, kept_b, kept_d = [], [], []
+    total = 0
+    exact = True
+    for a, b, d in _pair_chunks(K, I, P, cap):
         if cancel is not None and cancel.is_set():
-            return []
-        if t.missing:
-            continue
-        try:
-            fp = get_fp(t)
-        except Exception:
-            fp = None
+            return {}
+        total += len(a)
+        if total > FP_EXACT_LIMIT:
+            exact = False                       # zu viele Rohpaare → Vorzählung in zwei Durchgängen
+            kept_a, kept_b, kept_d = [], [], []
+            break
+        kept_a.append(a)
+        kept_b.append(b)
+        kept_d.append(d)
+    if not exact:
+        # 1. Durchgang: Vorzählung je Titelpaar (alle Versätze zusammen – nie weniger als die echten Stimmen)
+        sk1 = np.zeros(1 << _SKETCH_BITS, np.uint16)
+        sk2 = np.zeros(1 << _SKETCH_BITS, np.uint16)
+        for a, b, d in _pair_chunks(K, I, P, cap):
+            if cancel is not None and cancel.is_set():
+                return {}
+            h1, h2 = _sketch_idx(a, b)
+            _sketch_add(sk1, h1)
+            _sketch_add(sk2, h2)
+        # 2. Durchgang: nur aussichtsreiche Paare genau zählen
+        for a, b, d in _pair_chunks(K, I, P, cap):
+            h1, h2 = _sketch_idx(a, b)
+            ok = np.minimum(sk1[h1], sk2[h2]) >= min_votes
+            if ok.any():
+                kept_a.append(a[ok])
+                kept_b.append(b[ok])
+                kept_d.append(d[ok])
+        del sk1, sk2
+    if not kept_a:
+        return {}
+    A, B, D = np.concatenate(kept_a), np.concatenate(kept_b), np.concatenate(kept_d)
+    keep = A != B
+    A, B, D = A[keep], B[keep], D[keep]
+    if not len(A):
+        return {}
+    # Stimmen je (a, b, versatz) zählen; Nachbar-Versätze (±1) mitzählen
+    order = np.lexsort((D, B, A))
+    A, B, D = A[order], B[order], D[order]
+    new = np.r_[True, (A[1:] != A[:-1]) | (B[1:] != B[:-1]) | (D[1:] != D[:-1])]
+    idx = np.flatnonzero(new)
+    cnt = np.diff(np.r_[idx, len(A)])
+    ua, ub, ud = A[idx], B[idx], D[idx]
+    same_prev = np.r_[False, (ua[1:] == ua[:-1]) & (ub[1:] == ub[:-1]) & (ud[1:] - ud[:-1] == 1)]
+    same_next = np.r_[same_prev[1:], False]
+    tot = cnt.copy()
+    tot[1:] += np.where(same_prev[1:], cnt[:-1], 0)
+    tot[:-1] += np.where(same_next[:-1], cnt[1:], 0)
+    good = tot >= min_votes
+    out = {}
+    for a, b, d, t in zip(ua[good].tolist(), ub[good].tolist(), ud[good].tolist(), tot[good].tolist()):
+        if (a, b) not in out or t > out[(a, b)][1]:
+            out[(a, b)] = (d, t)
+    return out
+
+
+def _fmt_eta(seconds):
+    seconds = int(seconds)
+    if seconds < 90:
+        return f"noch ca. {max(5, seconds // 5 * 5)} s"
+    if seconds < 5400:
+        return f"noch ca. {round(seconds / 60)} min"
+    return f"noch ca. {seconds / 3600:.1f} h".replace(".", ",")
+
+
+def compute_fingerprints(tracks, fpcalc, lib=None, progress=None, cancel=None, workers=None):
+    """Berechnet fehlende Fingerabdrücke parallel und speichert sie gebündelt.
+    Gibt ohne Bibliothek {id: fp} zurück, sonst {} (die Abdrücke liegen dann in der Datenbank)."""
+    from .fingerprint import compute_many, default_workers, to_blob
+    live = [t for t in tracks if not t.missing]
+    have = lib.fingerprint_ids([t.id for t in live]) if lib is not None else set()
+    todo = [(t.id, t.path) for t in live if t.id not in have]
+    mem = {}
+    if not todo:
+        return mem
+    workers = workers or default_workers()
+    n = len(todo)
+    batch = []
+    start = time.monotonic()
+    done = 0
+    for tid, dur, fp, _err in compute_many(fpcalc, todo, workers, cancel=cancel):
+        done += 1
         if fp is not None and len(fp) >= 30:
-            fps[t.id] = fp
-        if progress:
-            progress(i, total, "Fingerabdrücke berechnen")
+            if lib is not None:
+                batch.append((tid, to_blob(fp), dur))
+            else:
+                mem[tid] = fp
+        elif lib is not None:
+            batch.append((tid, b"", 0.0))     # nicht berechenbar – nicht bei jeder Suche neu versuchen
+        if len(batch) >= 200:
+            lib.set_fingerprints(batch)
+            batch = []
+        if progress and (done % 5 == 0 or done == n):
+            el = time.monotonic() - start
+            eta = _fmt_eta(el / done * (n - done)) if done >= 10 and done < n else ""
+            txt = f"Fingerabdrücke berechnen: {done:,} von {n:,}".replace(",", ".")
+            txt += f" · {workers} parallel" + (f" · {eta}" if eta else "")
+            progress(done, n, txt)
+    if batch:
+        lib.set_fingerprints(batch)
+    return mem
 
-    # Index: obere 16 Bit der ersten ~120 Werte (≈ 15 s ab Sekunde 2)
-    index = defaultdict(list)
-    for tid, fp in fps.items():
-        keys = set(int(v) >> 16 for v in fp[16:136])
-        for k in keys:
-            index[k].append(tid)
-    cap = max(50, len(fps) // 50)
-    pair_counts = defaultdict(int)
-    for k, ids in index.items():
-        if len(ids) < 2 or len(ids) > cap:
-            continue
-        for i in range(len(ids)):
-            a = ids[i]
-            for b in ids[i + 1:]:
-                pair_counts[(a, b) if a < b else (b, a)] += 1
 
-    cands = [p for p, c in pair_counts.items() if c >= min_shared_keys]
+def find_by_fingerprint(tracks, heads, threshold=0.85, progress=None, cancel=None, full=None, fps=None):
+    """Akustische Duplikate.
+
+    heads: iterierbar aus (track_id, np.uint32-Array) – mindestens die ersten ~30 s je Titel.
+    full(ids) -> {track_id: Array}: lädt die vollständigen Abdrücke der Kandidaten (sonst aus fps)."""
+    from .fingerprint import similarity_at
+    if progress:
+        progress(0, 0, "Fingerabdrücke vergleichen …")
+    if isinstance(heads, dict):
+        fps = fps or heads
+        heads = heads.items()
+    cands = fingerprint_candidates(heads, cancel=cancel)
+    need = {x for pair in cands for x in pair}
+    data = full(need) if full else {i: fps[i] for i in need if fps and i in fps}
     uf = _UnionFind()
     sims = {}
     by_id = {t.id: t for t in tracks}
-    for n, (a, b) in enumerate(cands, 1):
+    n = len(cands)
+    for k, ((a, b), (off, _votes)) in enumerate(cands.items(), 1):
         if cancel is not None and cancel.is_set():
             break
-        s = similarity(fps[a], fps[b])
+        if a not in data or b not in data or a not in by_id or b not in by_id:
+            continue
+        s = similarity_at(data[a], data[b], off)
         if s >= threshold:
             uf.union(a, b)
             sims[(a, b)] = s
-        if progress and n % 50 == 0:
-            progress(n, len(cands), "Fingerabdrücke vergleichen")
+        if progress and k % 200 == 0:
+            progress(k, n, f"Fingerabdrücke vergleichen ({k:,} von {n:,} Kandidaten)".replace(",", "."))
     clusters = defaultdict(list)
     for (a, b) in sims:
         for x in (a, b):
@@ -359,7 +541,7 @@ def merge_groups(*group_lists):
 
 def run_search(tracks, use_tags=True, use_identical=True, use_fingerprint=False, lib=None,
                fpcalc=None, duration_tol=2.0, ignore_mix=False, threshold=0.85,
-               progress=None, cancel=None, version_abs=10.0, version_pct=5.0):
+               progress=None, cancel=None, version_abs=10.0, version_pct=5.0, fp_workers=None):
     """Kombinierbare Suchmethoden; Ergebnisse werden zu Gruppen zusammengeführt."""
     cancel = cancel or threading.Event()
     results = []
@@ -371,17 +553,6 @@ def run_search(tracks, use_tags=True, use_identical=True, use_fingerprint=False,
             if lib:
                 lib.set_hash(t.id, h)
         return h
-
-    def get_fp(t):
-        from .fingerprint import compute_raw, from_blob, to_blob
-        if lib:
-            blob, _d = lib.get_fingerprint(t.id)
-            if blob:
-                return from_blob(blob)
-        d, fp = compute_raw(fpcalc, t.path)
-        if lib:
-            lib.set_fingerprint(t.id, to_blob(fp), d)
-        return fp
 
     if use_tags:
         if progress:
@@ -397,7 +568,19 @@ def run_search(tracks, use_tags=True, use_identical=True, use_fingerprint=False,
                 identical_of[t.id] = gi
         results.append(ident)
     if use_fingerprint and fpcalc and not cancel.is_set():
-        results.append(find_by_fingerprint(tracks, get_fp, threshold, progress, cancel))
+        fps = compute_fingerprints(tracks, fpcalc, lib, progress, cancel, workers=fp_workers)
+        if not cancel.is_set():
+            if lib is not None:
+                from .fingerprint import from_blob
+                heads = ((tid, from_blob(blob)) for tid, blob in lib.iter_fingerprints(
+                    [t.id for t in tracks if not t.missing]))
+
+                def full(need):
+                    return {tid: from_blob(blob) for tid, blob in lib.iter_fingerprints(need)}
+            else:
+                heads, full = fps.items(), None
+            results.append(find_by_fingerprint(tracks, heads, threshold, progress, cancel, full=full,
+                                               fps=fps))
     groups = merge_groups(*results)
     for g in groups:
         g.identical_of = {t.id: identical_of[t.id] for t in g.tracks if t.id in identical_of}
