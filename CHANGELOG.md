@@ -1,5 +1,16 @@
 # Änderungen
 
+## 1.2.1 – Sicherheitsupdate
+Ergebnis einer Sicherheitsprüfung des gesamten Programms. Empfohlen für alle.
+- **Update-Funktion abgesichert:** Jedes heruntergeladene Update wird vor dem Start gegen die SHA-256-Prüfsumme geprüft, die GitHub für die Release-Datei angibt – eine beschädigte oder veränderte Datei wird verworfen und nie gestartet. Geladen wird nur von den Release-Adressen dieses Projekts über HTTPS; Dateinamen werden geprüft, der Download landet in einem privaten temporären Ordner und wird unmittelbar vor dem Start noch einmal geprüft.
+- **Links in den Versionshinweisen** öffnen nur noch Webseiten (http/https) – keine lokalen Dateien oder Programme.
+- **Zugangsdaten** (Discogs-Token, Spotify-Secret, AcoustID-Key) liegen jetzt im Schlüsselbund des Systems (Windows: Anmeldeinformationsverwaltung, macOS: Schlüsselbund) statt im Klartext in den Einstellungen. Vorhandene Werte werden beim ersten Start automatisch übernommen und aus den Einstellungen entfernt.
+- **rekordbox-XML** wird mit einem abgesicherten Leser geöffnet: Dateien mit eingebetteten Entitäten oder externen Verweisen (Angriffe wie „Billion Laughs“ oder XXE) werden abgewiesen.
+- Titel- und Artist-Anzeigen im Player stellen Inhalte aus den Dateien nur noch als reinen Text dar (kein HTML).
+- Bibliothek: vorgemerkte Änderungen setzen nur noch bekannte Feldnamen in Datenbankbefehle ein (Schutz vor manipulierten Einträgen).
+- Mindestversion von `requests` auf 2.32.4 angehoben (Sicherheitskorrekturen); alle Abhängigkeiten ohne bekannte Schwachstellen (pip-audit).
+- Build: minimale Rechte für die Build-Schritte, externe Release-Action auf einen festen Commit gepinnt; der Selbsttest prüft jetzt auch Schlüsselbund und XML-Absicherung.
+
 ## 1.2.0
 - **Duplikatsuche erkennt andere Versionen:**
   - Die Versionsangabe wird aus dem Titel gelesen – Remix, Extended/Club/Radio/Dub Mix, Edit, Mashup, Bootleg, Rework, VIP, Acapella, Instrumental, Live, Remaster usw., egal ob in Klammern oder nach einem Bindestrich („Titel - XY Remix“). „Original Mix“ und „Album Version“ zählen als keine Angabe.

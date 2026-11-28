@@ -104,6 +104,9 @@ class PlayerBar(QWidget):
         self.lbl_title = QLabel("Kein Titel geladen")
         self.lbl_title.setStyleSheet("font-weight: 600;")
         self.lbl_artist = QLabel("Doppelklick auf einen Titel zum Anhören")
+        # Titel/Artist stammen aus den Dateien – nie als HTML darstellen
+        self.lbl_title.setTextFormat(Qt.PlainText)
+        self.lbl_artist.setTextFormat(Qt.PlainText)
         self.lbl_artist.setObjectName("Muted")
         for l in (self.lbl_title, self.lbl_artist):
             l.setMinimumWidth(180)

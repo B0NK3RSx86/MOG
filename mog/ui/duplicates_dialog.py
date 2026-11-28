@@ -255,6 +255,7 @@ class DuplicatesDialog(QDialog):
             bl.addWidget(b)
         self.mp_title = QLabel("Doppelklick auf einen Titel oder „Anhören“ zum Abspielen")
         self.mp_title.setObjectName("Muted")
+        self.mp_title.setTextFormat(Qt.PlainText)
         self.mp_title.setMinimumWidth(200)
         bl.addWidget(self.mp_title, 1)
         self.mp_seek = QSlider(Qt.Horizontal)

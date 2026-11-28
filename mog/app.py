@@ -61,7 +61,21 @@ def _selftest(out_path):
         return (f"{__version__}, Tonart {keydetect.to_camelot('A minor')}, "
                 f"Lautheit {loudness.method_for('MP3')}/{loudness.method_for('FLAC')}")
 
+    def keychain():
+        import keyring
+        from defusedxml.ElementTree import fromstring
+        fromstring("<x/>")
+        from importlib.metadata import entry_points
+        eps = entry_points(group="keyring.backends")
+        if not eps:
+            raise RuntimeError("keyring-Metadaten fehlen im Paket (keine Backends registriert)")
+        name = type(keyring.get_keyring()).__module__
+        if sys.platform in ("win32", "darwin") and ("fail" in name or "null" in name):
+            raise RuntimeError(f"kein Schlüsselbund-Backend gefunden ({name})")
+        return f"{name} ({len(eps)} Backends registriert)"
+
     check("sqlcipher3", sqlcipher)
+    check("keyring/defusedxml", keychain)
     check("pyrekordbox", pyrekordbox)
     check("mog", mog_modules)
     lines.append("SELFTEST " + ("OK" if ok else "FAILED"))

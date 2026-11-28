@@ -14,6 +14,13 @@ from .dialogs import primary, run_task
 from .icons import icon
 
 
+def _open_web_link(url):
+    """Öffnet nur http(s)-Adressen im Browser."""
+    url = QUrl(url)
+    if url.scheme().lower() in ("http", "https") and url.host():
+        QDesktopServices.openUrl(url)
+
+
 class UpdateDialog(QDialog):
     """Nach exec(): ``self.install_started`` ist True, wenn MOG beendet werden soll."""
 
@@ -34,11 +41,16 @@ class UpdateDialog(QDialog):
         sub.setObjectName("Muted")
         lay.addWidget(sub)
         notes = QTextBrowser()
-        notes.setOpenExternalLinks(True)
+        # Links aus den Versionshinweisen nur als http(s) im Browser öffnen – nie lokale Dateien/Programme
+        notes.setOpenLinks(False)
+        notes.setOpenExternalLinks(False)
+        notes.anchorClicked.connect(_open_web_link)
         notes.setMarkdown(info["notes"] or "_Keine Versionshinweise._")
         lay.addWidget(notes, 1)
 
         frozen = getattr(sys, "frozen", False)
+        if self.asset and not self.asset.get("sha256"):
+            self.asset = None          # ohne Prüfsumme keine automatische Installation
         if self.asset and frozen:
             what = "Installer" if self.asset["name"].endswith(".exe") else "Paket"
             hint = (f"{what}: {self.asset['name']} ({format_size(self.asset['size'])}). "
@@ -77,17 +89,18 @@ class UpdateDialog(QDialog):
         self.reject()
 
     def _open_page(self):
-        QDesktopServices.openUrl(QUrl(self.info["page"]))
+        _open_web_link(QUrl(self.info["page"]))
         self.accept()
 
     def _install(self):
-        dest = QStandardPaths.writableLocation(QStandardPaths.DownloadLocation) or \
+        downloads = QStandardPaths.writableLocation(QStandardPaths.DownloadLocation) or \
             QStandardPaths.writableLocation(QStandardPaths.TempLocation)
         asset = self.asset
 
         def job(progress, cancel, _item):
+            # in einen privaten Ordner laden und dort per SHA-256 prüfen
             return updater.download(
-                asset, dest,
+                asset, None,
                 lambda d, t: progress(d // 1024, t // 1024, f"{format_size(d)} von {format_size(t)}"),
                 cancel)
 
@@ -95,7 +108,11 @@ class UpdateDialog(QDialog):
         if not path:
             return
         try:
-            updater.launch_installer(path)
+            if path.lower().endswith(".zip"):
+                path = updater.publish_copy(path, downloads)     # portable ZIP: in „Downloads“ ablegen
+                updater.launch_installer(path, asset["sha256"])
+            else:
+                updater.launch_installer(path, asset["sha256"])
         except Exception as e:
             QMessageBox.warning(self, "Update", f"Installer konnte nicht gestartet werden:\n{e}\n\n"
                                 f"Die Datei liegt unter:\n{path}")

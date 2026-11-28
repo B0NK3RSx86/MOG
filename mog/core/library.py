@@ -361,7 +361,7 @@ class Library:
     def _restore(self, track_id):
         for field, old in self.con.execute("SELECT field, old_value FROM pending WHERE track_id=?",
                                            (track_id,)).fetchall():
-            if field != COVER:
+            if field != COVER and field in _PENDING_FIELDS:   # nur bekannte Spaltennamen in SQL einsetzen
                 self.con.execute(f"UPDATE tracks SET {field}=? WHERE id=?", (_to_db(field, old), track_id))
         self.con.execute("DELETE FROM pending WHERE track_id=?", (track_id,))
 
@@ -381,7 +381,7 @@ class Library:
         with self.con:
             for tid, field, new in rows:
                 t = ids[tid]
-                if field == COVER:
+                if field == COVER or field not in _PENDING_FIELDS:
                     continue
                 self.con.execute("UPDATE pending SET old_value=? WHERE track_id=? AND field=?",
                                  (_to_text(getattr(t, field)), tid, field))
@@ -389,6 +389,10 @@ class Library:
                 setattr(t, field, _to_db(field, new) if field not in _INTERNAL else new == "1")
                 if field == "bpm" and getattr(t, field) is None:
                     t.bpm = None
+
+
+# Felder, die in der Tabelle „pending“ vorkommen dürfen (Schutz vor manipulierten Einträgen)
+_PENDING_FIELDS = frozenset(TAG_FIELDS) | frozenset(_INTERNAL)
 
 
 def _like_prefix(prefix):

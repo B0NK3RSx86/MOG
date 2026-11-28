@@ -1,9 +1,18 @@
-"""Update-Prüfung über die GitHub-Releases von MusicOrganizer."""
+"""Update-Prüfung über die GitHub-Releases von MusicOrganizer.
+
+Sicherheit: Es werden nur Dateien aus den Releases dieses Repositorys geladen (HTTPS, feste Adresse),
+der Dateiname wird bereinigt, und jede Datei wird vor dem Start gegen die SHA-256-Prüfsumme geprüft,
+die GitHub für das Release-Asset angibt. Stimmt sie nicht oder fehlt sie, wird nichts gestartet.
+"""
+import hashlib
 import os
 import platform
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
+from urllib.parse import urlparse
 
 import requests
 
@@ -12,7 +21,12 @@ from mog import __version__
 REPO = "B0NK3RS0815/MusicOrganizer"
 API_LATEST = f"https://api.github.com/repos/{REPO}/releases/latest"
 RELEASES_PAGE = f"https://github.com/{REPO}/releases"
+DOWNLOAD_PREFIX = f"https://github.com/{REPO}/releases/download/"
 TIMEOUT = 15
+_SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,150}$")
+# Hosts, auf die GitHub Release-Downloads weiterleitet
+_DOWNLOAD_HOSTS = ("github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com",
+                   "github-releases.githubusercontent.com")
 
 
 class UpdateError(Exception):
@@ -53,13 +67,23 @@ def check_latest():
         raise UpdateError(f"GitHub-Fehler {r.status_code}")
     d = r.json()
     tag = d.get("tag_name", "")
+    page = d.get("html_url") or ""
+    if not page.startswith(RELEASES_PAGE + "/"):
+        page = RELEASES_PAGE
+    assets = []
+    for a in d.get("assets", []):
+        name, url = a.get("name", ""), a.get("browser_download_url", "")
+        if not _SAFE_NAME.match(name) or not url.startswith(DOWNLOAD_PREFIX):
+            continue                       # fremde Adresse oder merkwürdiger Dateiname → ignorieren
+        digest = a.get("digest") or ""
+        assets.append({"name": name, "url": url, "size": a.get("size", 0),
+                       "sha256": digest[7:].lower() if digest.startswith("sha256:") else ""})
     return {
         "version": ".".join(str(x) for x in parse_version(tag)),
         "tag": tag,
         "notes": d.get("body") or "",
-        "page": d.get("html_url") or RELEASES_PAGE,
-        "assets": [{"name": a["name"], "url": a["browser_download_url"], "size": a.get("size", 0)}
-                   for a in d.get("assets", [])],
+        "page": page,
+        "assets": assets,
     }
 
 
@@ -96,13 +120,35 @@ def pick_asset(assets):
     return None
 
 
-def download(asset, dest_dir, progress=None, cancel=None):
-    """Lädt ein Paket herunter. progress(geladen, gesamt). Gibt den Dateipfad zurück."""
+def _check_url(url):
+    u = urlparse(url)
+    if u.scheme != "https" or (u.hostname or "").lower() not in _DOWNLOAD_HOSTS:
+        raise UpdateError(f"Unerwartete Download-Adresse: {u.scheme}://{u.hostname}")
+
+
+def download(asset, dest_dir=None, progress=None, cancel=None):
+    """Lädt ein Paket herunter und prüft die SHA-256-Prüfsumme. progress(geladen, gesamt).
+
+    Die Datei landet in einem privaten temporären Ordner (dest_dir=None) bzw. in dest_dir.
+    Gibt den Dateipfad zurück; bei falscher oder fehlender Prüfsumme UpdateError."""
+    name = asset.get("name", "")
+    if not _SAFE_NAME.match(name) or not asset.get("url", "").startswith(DOWNLOAD_PREFIX):
+        raise UpdateError("Ungültiges Update-Paket.")
+    want = (asset.get("sha256") or "").lower()
+    if not re.fullmatch(r"[0-9a-f]{64}", want):
+        raise UpdateError("GitHub liefert für dieses Paket keine Prüfsumme – automatische Installation "
+                          "abgebrochen. Bitte über die Download-Seite laden.")
+    if dest_dir is None:
+        dest_dir = tempfile.mkdtemp(prefix="mog-update-")      # nur für den Benutzer lesbar
     os.makedirs(dest_dir, exist_ok=True)
-    path = os.path.join(dest_dir, asset["name"])
+    path = os.path.join(dest_dir, name)
     tmp = path + ".part"
+    h = hashlib.sha256()
     try:
         with _session().get(asset["url"], stream=True, timeout=TIMEOUT) as r:
+            _check_url(r.url)
+            for resp in r.history:
+                _check_url(resp.url)
             if r.status_code >= 400:
                 raise UpdateError(f"Download fehlgeschlagen (HTTP {r.status_code})")
             total = int(r.headers.get("Content-Length") or asset.get("size") or 0)
@@ -112,9 +158,13 @@ def download(asset, dest_dir, progress=None, cancel=None):
                     if cancel is not None and cancel.is_set():
                         raise UpdateError("Abgebrochen")
                     fh.write(chunk)
+                    h.update(chunk)
                     done += len(chunk)
                     if progress:
                         progress(done, total)
+        if h.hexdigest() != want:
+            raise UpdateError("Die Prüfsumme des heruntergeladenen Pakets stimmt nicht – die Datei ist "
+                              "beschädigt oder wurde verändert. Sie wurde verworfen.")
         os.replace(tmp, path)
         return path
     except requests.RequestException as e:
@@ -127,8 +177,27 @@ def download(asset, dest_dir, progress=None, cancel=None):
                 pass
 
 
-def launch_installer(path):
-    """Startet den Installer (Windows) bzw. öffnet das DMG (macOS)."""
+def verify_file(path, sha256):
+    """Prüft eine Datei erneut unmittelbar vor dem Start."""
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest() == (sha256 or "").lower()
+
+
+def publish_copy(path, dest_dir):
+    """Legt eine Kopie (z. B. die portable ZIP) zusätzlich im Download-Ordner ab."""
+    os.makedirs(dest_dir, exist_ok=True)
+    dst = os.path.join(dest_dir, os.path.basename(path))
+    shutil.copy2(path, dst)
+    return dst
+
+
+def launch_installer(path, sha256=None):
+    """Startet den Installer (Windows) bzw. öffnet das DMG (macOS) – nur nach erneuter Prüfung."""
+    if sha256 is not None and not verify_file(path, sha256):
+        raise UpdateError("Die Datei wurde nach dem Download verändert – Start abgebrochen.")
     if sys.platform.startswith("win"):
         if path.lower().endswith(".exe"):
             # Inno Setup: vorhandene Installation wird ersetzt, MOG danach neu gestartet

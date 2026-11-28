@@ -2,7 +2,9 @@
 PySide6>=6.7,<7          # Oberfläche + Player (Qt Multimedia mit FFmpeg-Backend)
 mutagen>=1.47            # Tags lesen/schreiben (alle gängigen Formate)
 numpy>=1.26              # BPM-Analyse, Fingerabdruck-Vergleich
-requests>=2.31           # Online-Datenbanken
+requests>=2.32.4         # Online-Datenbanken (≥ 2.32.4: Sicherheitskorrekturen)
 Send2Trash>=1.8          # Löschen in den Papierkorb (Windows & macOS)
 imageio-ffmpeg>=0.5      # mitgeliefertes ffmpeg für Konvertierung
 pyrekordbox==0.5.0      # rekordbox-6/7-Datenbank (master.db) lesen/schreiben – Variante „Datenbank“
+defusedxml>=0.7.1        # rekordbox-XML sicher einlesen (keine Entitäten/externen Verweise)
+keyring>=25              # Zugangsdaten (Discogs, Spotify, AcoustID) im Schlüsselbund des Systems

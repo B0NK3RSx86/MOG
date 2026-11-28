@@ -232,7 +232,13 @@ class XmlLibrary(RekordboxLibrary):
     def load(cls, path):
         lib = cls()
         try:
-            lib.tree = ET.parse(path)
+            # defusedxml: verweigert DTD-Entitäten und externe Verweise („Billion Laughs“, XXE)
+            from defusedxml import DefusedXmlException
+            from defusedxml.ElementTree import parse as safe_parse
+            lib.tree = safe_parse(path, forbid_dtd=False, forbid_entities=True, forbid_external=True)
+        except DefusedXmlException as e:
+            raise RekordboxError("Die XML-Datei enthält unzulässige Entitäten/Verweise und wird aus "
+                                 "Sicherheitsgründen nicht geöffnet.") from e
         except (ET.ParseError, OSError) as e:
             raise RekordboxError(f"XML-Datei konnte nicht gelesen werden: {e}") from e
         root = lib.tree.getroot()

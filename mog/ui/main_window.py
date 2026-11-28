@@ -223,6 +223,7 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.s = Settings()
+        self.s.migrate_secrets()
         self.db_path = db_path()
         self.data_dir = data_dir()
         self.rb = None

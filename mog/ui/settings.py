@@ -4,6 +4,7 @@ import os
 from PySide6.QtCore import QSettings, QStandardPaths
 
 from mog import APP_NAME, APP_ORG
+from mog.core import secrets
 
 DEFAULTS = {
     "delete/permanent": False,
@@ -51,6 +52,15 @@ class Settings:
 
     def get(self, key):
         default = DEFAULTS.get(key)
+        if key in SECRET_KEYS:
+            v = secrets.get(key)
+            if v is not None:
+                if not v and self.q.value(key):          # alter Klartext-Wert → in den Schlüsselbund holen
+                    old = str(self.q.value(key))
+                    if secrets.put(key, old):
+                        self.q.remove(key)
+                    return old
+                return v
         v = self.q.value(key, default)
         if isinstance(default, bool):
             return v in (True, "true", "1", 1)
@@ -67,10 +77,23 @@ class Settings:
         return v if v is not None else ""
 
     def set(self, key, value):
+        if key in SECRET_KEYS and secrets.put(key, str(value or "")):
+            self.q.remove(key)                             # kein Klartext in den Einstellungen
+            return
         self.q.setValue(key, value)
+
+    def migrate_secrets(self):
+        """Beim Start: Zugangsdaten aus den Einstellungen in den Schlüsselbund verschieben."""
+        for key in SECRET_KEYS:
+            if self.q.value(key):
+                self.get(key)
 
     def value(self, key, default=None):
         return self.q.value(key, default)
+
+
+# Zugangsdaten – liegen im Schlüsselbund des Systems statt im Klartext in den Einstellungen
+SECRET_KEYS = ("online/discogs_token", "online/spotify_secret", "online/acoustid_key")
 
 
 def data_dir():
