@@ -1,6 +1,7 @@
 # Änderungen
 
 ## 1.3.0
+- **Neues Zuhause:** MusicOrganizer liegt jetzt unter github.com/B0NK3RSx86/MOG; die Update-Funktion sucht dort nach neuen Versionen. Wer eine ältere Installation hat, installiert diese Version einmal von Hand – danach funktionieren automatische Updates wieder.
 - **Duplikatsuche per Audio-Fingerabdruck deutlich schneller** (gemessen an echter Musik):
   - Fingerabdrücke werden **parallel** berechnet (mehrere Dateien gleichzeitig, je nach Prozessorkernen) – mit Fortschritt und Restzeit.
   - **Halbe Rechenzeit je Datei:** ausgewertet werden die ersten 60 statt 120 Sekunden. Gemessen: echte Duplikate bleiben bei 98,8–100 % Ähnlichkeit, verschiedene Titel bei höchstens 70 % – die Erkennung bleibt so zuverlässig wie vorher.

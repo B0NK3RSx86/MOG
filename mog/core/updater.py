@@ -18,7 +18,7 @@ import requests
 
 from mog import __version__
 
-REPO = "B0NK3RS0815/MusicOrganizer"
+REPO = "B0NK3RSx86/MOG"
 API_LATEST = f"https://api.github.com/repos/{REPO}/releases/latest"
 RELEASES_PAGE = f"https://github.com/{REPO}/releases"
 DOWNLOAD_PREFIX = f"https://github.com/{REPO}/releases/download/"
