@@ -185,6 +185,8 @@ pump()
 assert dd.b_play.text().strip() == "Anhören"
 dd.toggle_play()
 assert fp.calls[-1][0] == "play"
+assert dd.b_stop.text().strip() == "Stop" and dd.mp_stop.toolTip() == "Stop"
+assert w.player.btn_stop.toolTip() == "Stop"
 dd.stop_play()
 assert fp.calls[-1] == ("stop",)
 dd.toggle_play()

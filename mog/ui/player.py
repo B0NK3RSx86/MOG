@@ -87,7 +87,7 @@ class PlayerBar(QWidget):
         self.btn_play.setFixedSize(44, 44)
         self.btn_play.setToolTip("Abspielen / Pause (Leertaste)")
 
-        self.btn_stop = tbtn("stop", "Stopp")
+        self.btn_stop = tbtn("stop", "Stop")
         self.btn_next = tbtn("next", "Nächster Titel")
         for b in (self.btn_prev, self.btn_play, self.btn_stop, self.btn_next):
             lay.addWidget(b)

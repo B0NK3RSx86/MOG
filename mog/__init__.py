@@ -2,4 +2,4 @@
 
 APP_NAME = "MusicOrganizer"
 APP_ORG = "MOG"
-__version__ = "1.3.1"
+__version__ = "1.3.2"

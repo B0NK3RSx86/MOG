@@ -1,5 +1,8 @@
 # Änderungen
 
+## 1.3.2
+- Beschriftung im Player und im Duplikat-Dialog: „Stop“ statt „Stopp“.
+
 ## 1.3.1 – Abschlussprüfung: Sicherheit und Aufräumen
 Ergebnis einer abschließenden Prüfung des gesamten Programms (Sicherheits-Scanner, Fehleranalyse, Suche nach ungenutztem Code, Abhängigkeiten).
 - **Fehler behoben – Fingerabdrücke und externe Laufwerke:** Wurde ein Laufwerk während der Fingerabdruck-Berechnung getrennt, merkte sich MOG die Titel dauerhaft als „nicht berechenbar“ – auch nach dem Wiedereinstecken. Jetzt werden nicht erreichbare Dateien ausgelassen und später erneut versucht; die Hintergrundberechnung pausiert bis zum nächsten Einlesen. Bereits betroffene Titel werden beim ersten Start einmalig wieder freigegeben.

@@ -217,7 +217,7 @@ class DuplicatesDialog(QDialog):
         self.b_play = QPushButton(icon("play"), " Anhören")
         self.b_play.setToolTip("Ausgewählten Titel anhören bzw. pausieren (Leertaste)")
         self.b_play.clicked.connect(lambda: self.toggle_play())
-        self.b_stop = QPushButton(icon("stop"), " Stopp")
+        self.b_stop = QPushButton(icon("stop"), " Stop")
         self.b_stop.clicked.connect(lambda: self.stop_play())
         b_reveal = QPushButton(icon("folder"), " Im Ordner zeigen")
         b_reveal.clicked.connect(lambda: self._reveal())
@@ -249,7 +249,7 @@ class DuplicatesDialog(QDialog):
         self.mp_play.setToolTip("Abspielen / Pause (Leertaste)")
         self.mp_play.clicked.connect(lambda: self.toggle_play())
         self.mp_stop = QPushButton(icon("stop"), "")
-        self.mp_stop.setToolTip("Stopp")
+        self.mp_stop.setToolTip("Stop")
         self.mp_stop.clicked.connect(lambda: self.stop_play())
         for b in (self.mp_play, self.mp_stop):
             b.setFixedWidth(40)
