@@ -108,16 +108,6 @@ def camelot_sort_key(key):
     return (int(c[:-1]), 0 if c[-1] == "A" else 1, "")
 
 
-def compatible(key):
-    """Harmonisch passende Camelot-Tonarten (gleich, ±1, Dur/Moll-Wechsel)."""
-    c = to_camelot(key)
-    if not c:
-        return set()
-    n, l = int(c[:-1]), c[-1]
-    other = "B" if l == "A" else "A"
-    return {f"{n}{l}", f"{(n % 12) + 1}{l}", f"{((n - 2) % 12) + 1}{l}", f"{n}{other}"}
-
-
 def analyze_file(ffmpeg, path, duration=0.0):
     from .encoder import decode_mono
     length = 120.0

@@ -144,6 +144,9 @@ class Library:
     def update_fields(self, track_id, **fields):
         if not fields:
             return
+        bad = [k for k in fields if k not in DB_COLUMNS or k == "id"]
+        if bad:                                   # Spaltennamen landen im SQL-Text → nur bekannte zulassen
+            raise ValueError(f"Unbekannte Felder: {bad}")
         sets = ", ".join(f"{k}=?" for k in fields)
         with self.con:
             self.con.execute(f"UPDATE tracks SET {sets} WHERE id=?", (*fields.values(), track_id))
@@ -227,6 +230,12 @@ class Library:
             self.con.executemany("UPDATE tracks SET fingerprint=?, fp_duration=? WHERE id=?",
                                  [(blob, dur, tid) for tid, blob, dur in rows])
 
+    def reset_empty_fingerprints(self):
+        """Als „nicht berechenbar“ gemerkte Titel wieder freigeben (einmalige Reparatur in 1.3.1:
+        1.3.0 hat Dateien eines getrennten Laufwerks fälschlich so markiert)."""
+        with self.con:
+            return self.con.execute("UPDATE tracks SET fingerprint=NULL WHERE fingerprint=X''").rowcount
+
     def missing_fingerprints(self, limit=200):
         """Titel ohne Fingerabdruck (für die Vorberechnung im Hintergrund): [(id, pfad)]."""
         return self.con.execute("SELECT id, path FROM tracks WHERE fingerprint IS NULL AND missing=0 "
@@ -236,11 +245,6 @@ class Library:
         """(mit Fingerabdruck, Titel insgesamt) – nur erreichbare Titel."""
         r = self.con.execute("SELECT SUM(fingerprint IS NOT NULL), COUNT(*) FROM tracks WHERE missing=0").fetchone()
         return int(r[0] or 0), int(r[1] or 0)
-
-    def set_fingerprint(self, track_id, blob, duration):
-        with self.con:
-            self.con.execute("UPDATE tracks SET fingerprint=?, fp_duration=? WHERE id=?",
-                             (blob, duration, track_id))
 
     def fill_created(self, tracks):
         """Erstellungsdatum für Titel nachtragen, die vor Version 0.3 eingelesen wurden."""

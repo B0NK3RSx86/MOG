@@ -459,7 +459,7 @@ class DuplicatesDialog(QDialog):
 
     def _mark_all(self, state):
         self.tree.blockSignals(True)
-        for head, kids in self._children():
+        for _head, kids in self._children():
             for it in kids:
                 it.setCheckState(COL_MARK, Qt.Checked if state else Qt.Unchecked)
         self.tree.blockSignals(False)
@@ -467,7 +467,7 @@ class DuplicatesDialog(QDialog):
 
     def marked(self):
         out = []
-        for head, kids in self._children():
+        for _head, kids in self._children():
             for it in kids:
                 if it.checkState(COL_MARK) == Qt.Checked:
                     out.append(it.data(0, Qt.UserRole))

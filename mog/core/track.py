@@ -162,7 +162,9 @@ def _make_assign():
         else:
             lines.append(f"    t.{c} = r[{i}]")
     ns = {}
-    exec("\n".join(lines), ns)
+    # Erzeugt eine schnelle Zuweisungsfunktion (350.000 Titel laden). Der Code entsteht nur aus den
+    # festen Spaltennamen in DB_COLUMNS – nie aus Datei- oder Benutzerdaten.
+    exec("\n".join(lines), ns)  # nosec B102
     return ns["_assign"]
 
 

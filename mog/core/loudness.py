@@ -298,7 +298,7 @@ def mp3_apply_steps(path, steps):
     if not frames:
         raise LoudnessError("Keine MP3-Frames gefunden.")
     clipped = 0
-    for i, (length, ver, mono, crc, _sr) in frames:
+    for i, (_length, ver, mono, crc, _sr) in frames:
         side_bytes, start, block, nblocks = _side_info_layout(ver, mono)
         base = (i + 4 + (2 if crc else 0)) * 8
         for k in range(nblocks):
@@ -322,21 +322,6 @@ def mp3_apply_steps(path, steps):
     return len(frames), clipped
 
 
-def mp3_gain_values(path, limit=None):
-    """Für Tests: Liste der global_gain-Werte."""
-    with open(path, "rb") as f:
-        b = bytearray(f.read())
-    out = []
-    for i, (length, ver, mono, crc, _sr) in mp3_scan(b)[:limit]:
-        _side, start, block, nblocks = _side_info_layout(ver, mono)
-        base = (i + 4 + (2 if crc else 0)) * 8
-        out += [_get_bits(b, base + start + k * block + 21, 8) for k in range(nblocks)]
-    return out
-
-
-# --------------------------------------------------------------------------
-# WAV / AIFF: Samples direkt skalieren
-# --------------------------------------------------------------------------
 def _wav_layout(f):
     hdr = f.read(12)
     if hdr[:4] != b"RIFF" or hdr[8:12] != b"WAVE":
@@ -369,12 +354,6 @@ def _wav_layout(f):
     if not kind:
         raise LoudnessError(f"WAV-Kodierung wird nicht unterstützt (Format {tag}, {bits} Bit).")
     return data[0], data[1], kind, align
-
-
-def _ext80(b):
-    exp = ((b[0] & 0x7F) << 8) | b[1]
-    mant = int.from_bytes(b[2:10], "big")
-    return mant * 2.0 ** (exp - 16383 - 63) if mant else 0.0
 
 
 def _aiff_layout(f):
@@ -665,5 +644,3 @@ def write_replaygain(path, lufs, peak_db):
     raise LoudnessError("Für dieses Format kann MOG keine ReplayGain-Tags schreiben.")
 
 
-def format_lufs(v):
-    return "" if v is None else f"{v:.1f}".replace(".", ",")

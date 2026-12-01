@@ -1,5 +1,6 @@
 """Duplikaterkennung: Tags + Länge, identischer Dateiinhalt, akustischer Fingerabdruck."""
 import hashlib
+import os
 import re
 import threading
 import time
@@ -372,7 +373,7 @@ def fingerprint_candidates(heads, min_votes=FP_MIN_VOTES, cap=FP_CAP, cancel=Non
         # 1. Durchgang: Vorzählung je Titelpaar (alle Versätze zusammen – nie weniger als die echten Stimmen)
         sk1 = np.zeros(1 << _SKETCH_BITS, np.uint16)
         sk2 = np.zeros(1 << _SKETCH_BITS, np.uint16)
-        for a, b, d in _pair_chunks(K, I, P, cap):
+        for a, b, _d in _pair_chunks(K, I, P, cap):
             if cancel is not None and cancel.is_set():
                 return {}
             h1, h2 = _sketch_idx(a, b)
@@ -430,6 +431,7 @@ def compute_fingerprints(tracks, fpcalc, lib=None, progress=None, cancel=None, w
     live = [t for t in tracks if not t.missing]
     have = lib.fingerprint_ids([t.id for t in live]) if lib is not None else set()
     todo = [(t.id, t.path) for t in live if t.id not in have]
+    paths = dict(todo)
     mem = {}
     if not todo:
         return mem
@@ -445,8 +447,9 @@ def compute_fingerprints(tracks, fpcalc, lib=None, progress=None, cancel=None, w
                 batch.append((tid, to_blob(fp), dur))
             else:
                 mem[tid] = fp
-        elif lib is not None:
+        elif lib is not None and os.path.exists(paths.get(tid, "")):
             batch.append((tid, b"", 0.0))     # nicht berechenbar – nicht bei jeder Suche neu versuchen
+            # (nicht erreichbare Dateien, z. B. getrenntes Laufwerk, werden NICHT so markiert)
         if len(batch) >= 200:
             lib.set_fingerprints(batch)
             batch = []

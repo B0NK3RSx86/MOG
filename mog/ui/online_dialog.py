@@ -1,14 +1,12 @@
 """Tags aus Online-Datenbanken suchen und übernehmen."""
 import os
 
-from PySide6.QtCore import QSize, Qt, QThread, Signal
+from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QGridLayout,
-                               QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMessageBox,
-                               QPushButton, QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout,
+                               QHBoxLayout, QLabel, QLineEdit, QPushButton, QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout,
                                QWidget)
 
-from mog.core import tags as tagio
 from mog.core.fingerprint import compute_compressed, find_fpcalc
 from mog.core.track import TAG_LABELS, format_duration
 from mog.online import providers as prov

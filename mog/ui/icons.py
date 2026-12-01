@@ -2,7 +2,7 @@
 import math
 from functools import lru_cache
 
-from PySide6.QtCore import QByteArray, QRectF, QSize, Qt
+from PySide6.QtCore import QByteArray, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPainterPath, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 
@@ -107,19 +107,6 @@ def icon(name, color=None, active=None, size=24):
     return _icon(name, color or C["icon"], active or C["icon_active"], C["icon_disabled"], size)
 
 
-@lru_cache(maxsize=None)
-def _pixmap(name, color, size):
-    return _render(_svg(name, color), size, size)
-
-
-def pixmap(name, color=None, size=24):
-    from .theme import C
-    return _pixmap(name, color or C["icon"], size)
-
-
-# --------------------------------------------------------------------------
-# Format-Badges ("Logo" des Audioformats)
-# --------------------------------------------------------------------------
 def format_badge(fmt_key, height=18, dpr=2.0):
     from .theme import is_light
     return _format_badge(fmt_key, height, dpr, is_light())

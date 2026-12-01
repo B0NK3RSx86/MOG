@@ -26,7 +26,6 @@ def find_fpcalc(configured=None):
 
 
 DEFAULT_LENGTH = 60          # Sekunden Audio, die fpcalc auswertet
-FRAMES_PER_SECOND = 8.07     # Chromaprint: ein Wert je ~0,124 s
 
 
 def default_workers(background=False):

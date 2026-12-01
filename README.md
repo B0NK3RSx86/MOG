@@ -112,6 +112,7 @@ QT_QPA_PLATFORM=offscreen MOG_NO_AUDIO=1 python tests/ui_v030.py /tmp/mog_sample
 QT_QPA_PLATFORM=offscreen MOG_NO_AUDIO=1 python tests/ui_v110.py /tmp/mog_samples /tmp/shots4 [master.db-Ordner]
 python tests/test_versions.py
 python tests/test_security.py
+python tests/test_v131.py /tmp/mog_samples <fpcalc>
 QT_QPA_PLATFORM=offscreen MOG_NO_AUDIO=1 python tests/ui_v130.py <testdateien> <fpcalc> /tmp/shots6
 QT_QPA_PLATFORM=offscreen MOG_NO_AUDIO=1 python tests/ui_v120.py /tmp/mog_samples /tmp/shots5
 ```

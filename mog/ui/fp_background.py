@@ -6,6 +6,7 @@ landen direkt in der Bibliothek – die Duplikatsuche startet danach ohne Wartez
 jederzeit möglich, beim nächsten Start geht es dort weiter.
 """
 import logging
+import os
 import threading
 import time
 
@@ -27,6 +28,7 @@ class _Worker(QThread):
         self.fpcalc = fpcalc
         self.is_busy = is_busy          # Funktion ohne Qt-Zugriffe (liest nur einen Merker)
         self.stop_event = threading.Event()
+        self.skip = set()               # in diesem Lauf nicht erreichbare Dateien
 
     def run(self):
         lib = Library(self.db_path)
@@ -38,19 +40,31 @@ class _Worker(QThread):
                 if self.is_busy():
                     time.sleep(1.0)
                     continue
-                rows = lib.missing_fingerprints(limit=60)
+                rows = [r for r in lib.missing_fingerprints(limit=60) if r[0] not in self.skip]
                 if not rows:
                     self.finished_all.emit()
                     return
+                paths = dict(rows)
                 batch = []
+                gone = 0
                 for tid, _dur, fp, err in fpmod.compute_many(
                         self.fpcalc, rows, workers, cancel=self.stop_event, low_priority=True,
                         pause=self.is_busy):
                     if fp is not None and len(fp) >= 30:
                         batch.append((tid, fpmod.to_blob(fp), _dur))
+                        gone = 0
+                    elif not os.path.exists(paths.get(tid, "")):
+                        # Datei (oder ganzer Datenträger) gerade nicht erreichbar → NICHT als „nicht
+                        # berechenbar“ merken, sonst bliebe sie es auch nach dem Wiedereinstecken.
+                        self.skip.add(tid)
+                        gone += 1
+                        if gone >= 5:
+                            log.info("Fingerabdrücke: Dateien nicht erreichbar (Laufwerk getrennt?) – Pause "
+                                     "bis zum nächsten Einlesen.")
+                            self.stop_event.set()
                     else:
-                        # nicht berechenbar (beschädigt, zu kurz …): leer merken, sonst ewiger Neuversuch.
-                        # Ändert sich die Datei, setzt das Einlesen den Abdruck wieder zurück.
+                        # vorhanden, aber nicht berechenbar (beschädigt, zu kurz …): leer merken, sonst
+                        # ewiger Neuversuch. Ändert sich die Datei, setzt das Einlesen den Abdruck zurück.
                         batch.append((tid, b"", 0.0))
                         if err:
                             log.info("Fingerabdruck nicht möglich (id %s): %s", tid, err[:200])

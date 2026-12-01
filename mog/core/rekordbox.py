@@ -569,7 +569,7 @@ class DbLibrary(RekordboxLibrary):
                             if str(s.ContentID) in self.tracks]
             nodes[str(p.ID)] = (n, str(p.ParentID), p.Seq or 0)
             self.pl_obj[n.id] = p
-        for nid, (n, parent_id, _seq) in sorted(nodes.items(), key=lambda kv: kv[1][2]):
+        for _nid, (n, parent_id, _seq) in sorted(nodes.items(), key=lambda kv: kv[1][2]):
             parent = nodes.get(parent_id, (self.root,))[0]
             n.parent = parent
             parent.children.append(n)

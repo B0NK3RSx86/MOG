@@ -1,5 +1,6 @@
 """Dateioperationen: Löschen (Papierkorb / endgültig), im Dateimanager zeigen."""
 import os
+import shutil
 import subprocess
 import sys
 
@@ -19,16 +20,6 @@ def delete_file(path, permanent=False):
         return False, str(e)
 
 
-def delete_files(paths, permanent=False, progress=None):
-    results = []
-    for i, p in enumerate(paths, 1):
-        ok, msg = delete_file(p, permanent)
-        results.append((p, ok, msg))
-        if progress:
-            progress(i, len(paths))
-    return results
-
-
 def remove_empty_dirs(start, stop_at):
     """Entfernt nach dem Löschen leer gewordene Ordner bis hoch zu stop_at (exklusiv)."""
     d = os.path.dirname(start)
@@ -43,16 +34,27 @@ def remove_empty_dirs(start, stop_at):
         d = os.path.dirname(d)
 
 
+def system_tool(name):
+    """Voller Pfad eines Systemprogramms. Nie nur den Namen starten: Unter Windows würde sonst ein
+    gleichnamiges Programm im aktuellen Ordner Vorrang haben (Programm-Unterschiebung)."""
+    if sys.platform.startswith("win"):
+        root = os.environ.get("SystemRoot") or r"C:\Windows"
+        return {"explorer": os.path.join(root, "explorer.exe")}.get(name, name)
+    if sys.platform == "darwin":
+        return {"open": "/usr/bin/open", "sysctl": "/usr/sbin/sysctl", "hdiutil": "/usr/bin/hdiutil"}.get(name, name)
+    return shutil.which(name) or name
+
+
 def reveal(path):
     """Zeigt die Datei im Explorer / Finder."""
     try:
         if sys.platform.startswith("win"):
-            subprocess.Popen(["explorer", "/select,", os.path.normpath(path)])
+            subprocess.Popen([system_tool("explorer"), "/select,", os.path.normpath(path)])
         elif sys.platform == "darwin":
-            subprocess.Popen(["open", "-R", path])
+            subprocess.Popen([system_tool("open"), "-R", path])
         else:
-            subprocess.Popen(["xdg-open", os.path.dirname(path)])
-    except Exception:
+            subprocess.Popen([system_tool("xdg-open"), os.path.dirname(path)])
+    except Exception:  # noqa: BLE001  (Anzeigen ist nur eine Bequemlichkeit)
         pass
 
 

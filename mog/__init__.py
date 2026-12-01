@@ -1,6 +1,5 @@
 """MusicOrganizer (MOG) – Musikarchiv-Verwaltung für DJs."""
 
 APP_NAME = "MusicOrganizer"
-APP_SHORT = "MOG"
 APP_ORG = "MOG"
-__version__ = "1.3.0"
+__version__ = "1.3.1"

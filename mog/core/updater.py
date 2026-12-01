@@ -16,6 +16,8 @@ from urllib.parse import urlparse
 
 import requests
 
+from .fileops import system_tool
+
 from mog import __version__
 
 REPO = "B0NK3RSx86/MOG"
@@ -92,7 +94,7 @@ def mac_arch():
     arch = platform.machine().lower()
     if arch == "x86_64":
         try:
-            out = subprocess.run(["sysctl", "-n", "sysctl.proc_translated"], capture_output=True,
+            out = subprocess.run([system_tool("sysctl"), "-n", "sysctl.proc_translated"], capture_output=True,
                                  text=True, timeout=5).stdout.strip()
             if out == "1":
                 return "arm64"
@@ -205,6 +207,28 @@ def launch_installer(path, sha256=None):
         else:
             os.startfile(os.path.dirname(path))  # portable ZIP: Ordner zeigen
     elif sys.platform == "darwin":
-        subprocess.Popen(["open", path])
+        subprocess.Popen([system_tool("open"), path])
     else:
-        subprocess.Popen(["xdg-open", os.path.dirname(path)])
+        subprocess.Popen([system_tool("xdg-open"), os.path.dirname(path)])
+
+
+def cleanup_old_downloads(max_age_days=1):
+    """Entfernt Update-Pakete früherer Updates aus dem Temp-Ordner (je ~100 MB)."""
+    import time
+    base = tempfile.gettempdir()
+    try:
+        names = os.listdir(base)
+    except OSError:
+        return 0
+    removed = 0
+    for n in names:
+        if not n.startswith("mog-update-"):
+            continue
+        p = os.path.join(base, n)
+        try:
+            if os.path.isdir(p) and not os.path.islink(p) and time.time() - os.path.getmtime(p) > max_age_days * 86400:
+                shutil.rmtree(p, ignore_errors=True)
+                removed += 1
+        except OSError:
+            pass
+    return removed

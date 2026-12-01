@@ -173,9 +173,6 @@ class TrackModel(QAbstractTableModel):
             self._search_cache.pop(i, None)
         self.rebuild()
 
-    def track_by_id(self, tid):
-        return self.by_id.get(tid)
-
     def track_at(self, row):
         return self.view[row] if 0 <= row < len(self.view) else None
 

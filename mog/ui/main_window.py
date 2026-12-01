@@ -1,9 +1,10 @@
 """Hauptfenster von MusicOrganizer (MOG)."""
+import logging
 import os
 import time
 
-from PySide6.QtCore import QByteArray, QEvent, QSize, Qt, QTimer, QUrl
-from PySide6.QtGui import QAction, QColor, QDesktopServices, QFont, QKeySequence, QPixmap, QShortcut
+from PySide6.QtCore import QByteArray, QEvent, QSize, Qt, QTimer
+from PySide6.QtGui import QAction, QColor, QFont, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QFileDialog, QFrame, QGridLayout, QHBoxLayout,
                                QHeaderView, QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox,
                                QProgressBar, QPushButton, QScrollArea, QSizePolicy, QSplitter,
@@ -34,6 +35,8 @@ from .track_model import COLUMNS, COL_INDEX, FormatBadgeDelegate, TrackModel, Tr
 from .rekordbox_dialog import RekordboxWindow
 from .update_dialog import UpdateDialog
 from .workers import ScanThread, TaskThread
+
+log = logging.getLogger("mog.ui")
 
 CREDIT = "MOG by B0NK3RS"
 
@@ -439,6 +442,7 @@ class MainWindow(QMainWindow):
         if self.s.get("update/auto"):
             QTimer.singleShot(3000, lambda: self.check_updates(manual=False, startup=True))
         # Während MOG läuft regelmäßig nachsehen (fällig laut eingestelltem Intervall)
+        QTimer.singleShot(20000, lambda: updater.cleanup_old_downloads())   # alte Update-Pakete im Temp-Ordner
         self._update_timer = QTimer(self)
         self._update_timer.setInterval(30 * 60 * 1000)
         self._update_timer.timeout.connect(lambda: self.s.get("update/auto") and self.check_updates(manual=False))
@@ -1650,6 +1654,14 @@ class MainWindow(QMainWindow):
     def _start_fp_background(self):
         if not self.s.get("dup/fp_background") or self._closing_ok:
             return
+        if not self.s.value("fp/empty_reset_131"):
+            try:
+                n = self.lib.reset_empty_fingerprints()
+                if n:
+                    log.info("Fingerabdrücke: %d fälschlich gesperrte Titel wieder freigegeben", n)
+            except Exception as e:  # noqa: BLE001
+                log.warning("Zurücksetzen leerer Fingerabdrücke fehlgeschlagen: %s", e)
+            self.s.set("fp/empty_reset_131", 1)
         bg = self._ensure_fp_background()
         if not bg.running():
             bg.start()

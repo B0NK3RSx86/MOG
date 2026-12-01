@@ -1,11 +1,9 @@
 """Tag-Editor für einen oder mehrere Titel (Stapelbearbeitung)."""
 import os
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QPixmap
-from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
-                               QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox,
-                               QPlainTextEdit, QPushButton, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFileDialog, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QVBoxLayout)
 
 from mog.core import tags as tagio
 from mog.core.track import TAG_FIELDS, TAG_LABELS
@@ -57,7 +55,6 @@ class TagEditor(QDialog):
                 first_cover = cov
             elif (cov or (None,))[0] != (first_cover or (None,))[0]:
                 cover_differs = True
-        self.orig_cover = first_cover
 
         lay = QHBoxLayout(self)
         # linke Spalte: Cover
@@ -185,11 +182,6 @@ class TagEditor(QDialog):
         self.new_cover = (data, tagio.guess_mime(data))
         self.cover_changed = True
         self._show_cover(self.new_cover)
-
-    def set_cover(self, cover):
-        self.new_cover = cover
-        self.cover_changed = True
-        self._show_cover(cover)
 
     def _remove_cover(self):
         self.new_cover = None

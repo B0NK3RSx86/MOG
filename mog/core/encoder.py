@@ -2,7 +2,7 @@
 import os
 import re
 import subprocess
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from .fileops import no_window_flags
 from .paths import find_tool
@@ -38,7 +38,6 @@ class Preset:
     lossless: bool = False
     cover: bool = True       # Format kann ein Cover tragen
     note: str = ""
-    sample_formats: list = field(default_factory=list)
 
 
 PRESETS = [

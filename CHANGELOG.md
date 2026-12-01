@@ -1,5 +1,13 @@
 # Änderungen
 
+## 1.3.1 – Abschlussprüfung: Sicherheit und Aufräumen
+Ergebnis einer abschließenden Prüfung des gesamten Programms (Sicherheits-Scanner, Fehleranalyse, Suche nach ungenutztem Code, Abhängigkeiten).
+- **Fehler behoben – Fingerabdrücke und externe Laufwerke:** Wurde ein Laufwerk während der Fingerabdruck-Berechnung getrennt, merkte sich MOG die Titel dauerhaft als „nicht berechenbar“ – auch nach dem Wiedereinstecken. Jetzt werden nicht erreichbare Dateien ausgelassen und später erneut versucht; die Hintergrundberechnung pausiert bis zum nächsten Einlesen. Bereits betroffene Titel werden beim ersten Start einmalig wieder freigegeben.
+- **Sicherheit:** Systemprogramme (Explorer, Finder, `open`) werden mit vollem Pfad gestartet – unter Windows hätte sonst ein gleichnamiges Programm im aktuellen Ordner untergeschoben werden können. Datenbank-Aktualisierungen lassen nur bekannte Feldnamen zu.
+- **Aufräumen:** Update-Pakete früherer Updates (je ~100 MB) werden automatisch aus dem Temp-Ordner entfernt.
+- **Ungenutzter Code entfernt:** zehn nie aufgerufene Funktionen, fünf ungenutzte Konstanten/Felder und 17 überflüssige Importe.
+- Geprüft und ohne Befund: Abhängigkeiten (keine bekannten Schwachstellen), Datenbankbefehle, Programmaufrufe, Netzwerkzugriffe, Update-Weg.
+
 ## 1.3.0
 - **Neues Zuhause:** MusicOrganizer liegt jetzt unter github.com/B0NK3RSx86/MOG; die Update-Funktion sucht dort nach neuen Versionen. Wer eine ältere Installation hat, installiert diese Version einmal von Hand – danach funktionieren automatische Updates wieder.
 - **Duplikatsuche per Audio-Fingerabdruck deutlich schneller** (gemessen an echter Musik):
