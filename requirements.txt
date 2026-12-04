@@ -8,3 +8,4 @@ imageio-ffmpeg>=0.5      # mitgeliefertes ffmpeg für Konvertierung
 pyrekordbox==0.5.0      # rekordbox-6/7-Datenbank (master.db) lesen/schreiben – Variante „Datenbank“
 defusedxml>=0.7.1        # rekordbox-XML sicher einlesen (keine Entitäten/externen Verweise)
 keyring>=25              # Zugangsdaten (Discogs, Spotify, AcoustID) im Schlüsselbund des Systems
+regex>=2024.11.6         # reguläre Ausdrücke mit Zeitlimit (Massenbearbeitung)

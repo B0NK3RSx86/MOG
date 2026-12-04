@@ -44,6 +44,10 @@ DEFAULTS = {
     "dup/version_pct": 5.0,        # … bzw. Prozent der Laufzeit (der größere Wert zählt)
     "dup/hide_versions": False,
     "dup/fp_background": True,     # Fingerabdrücke im Hintergrund vorberechnen
+    "dj/analyze_tags": False,      # Analyse im rekordbox-/VirtualDJ-Fenster auch in die Datei-Tags schreiben
+    "virtualdj/home": "",          # Home-Ordner von VirtualDJ (leer = automatisch suchen)
+    "massedit/groups": "",         # eigene Aktionsgruppen (JSON)
+    "massedit/last": "",           # zuletzt benutzte Aktionen (JSON)
 }
 
 

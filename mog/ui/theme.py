@@ -129,6 +129,7 @@ QToolButton#HeaderButton {{
     background: transparent; border: 1px solid transparent; border-radius: 8px;
     padding: 4px 4px; color: {C['text2']}; font-size: 11px; min-width: 50px;
 }}
+QToolButton#HeaderButton[compact="true"] {{ min-width: 30px; padding: 4px 2px; }}
 QToolButton#HeaderButton:hover {{ background: {C['panel2']}; border-color: {C['border2']}; color: {C['text']}; }}
 QToolButton#HeaderButton:pressed {{ background: {C['border']}; }}
 QToolButton#HeaderButton::menu-indicator {{ image: none; }}

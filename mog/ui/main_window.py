@@ -33,6 +33,7 @@ from . import theme
 from .theme import C
 from .track_model import COLUMNS, COL_INDEX, FormatBadgeDelegate, TrackModel, TrackRole
 from .rekordbox_dialog import RekordboxWindow
+from .virtualdj_dialog import VirtualDJWindow
 from .update_dialog import UpdateDialog
 from .workers import ScanThread, TaskThread
 
@@ -85,6 +86,28 @@ class HeaderBar(QWidget):
         self.lay.addWidget(b)
         self.buttons.append((b, name))
         return b
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._fit()
+
+    def _fit(self):
+        """Ist das Fenster zu schmal für alle Beschriftungen, zeigt die Kopfzeile nur Symbole
+        (die Erklärung steht im Tooltip) – statt Beschriftungen abzuschneiden oder zu überlappen."""
+        compact = getattr(self, "_compact", False)
+        if not compact:
+            self._need = self.lay.minimumSize().width()
+        want = self.width() < getattr(self, "_need", 0)
+        if want == compact:
+            return
+        self._compact = want
+        for b, _name in self.buttons:
+            if b.text():
+                b.setToolButtonStyle(Qt.ToolButtonIconOnly if want else Qt.ToolButtonTextUnderIcon)
+                b.setIconSize(QSize(22, 22) if want else QSize(20, 20))
+            b.setProperty("compact", want)
+            b.style().unpolish(b)
+            b.style().polish(b)
 
     def retheme(self):
         self.logo.setPixmap(logo_pixmap(38))
@@ -232,6 +255,9 @@ class MainWindow(QMainWindow):
         self.data_dir = data_dir()
         self.rb = None
         self.rb_window = None
+        self.vdj = None
+        self.vdj_window = None
+        self.mass_undo = []          # Rückgängig-Stapel der Massenbearbeitung
         self.lib = Library(self.db_path)
         self.scan_thread = None
         self._bg = []
@@ -265,6 +291,8 @@ class MainWindow(QMainWindow):
         h.button("duplicates", "Duplikate", "Doppelte Titel finden und löschen (Strg+D)", self.open_duplicates)
         h.button("tag", "Tags", "Tags der markierten Titel bearbeiten (Strg+E)", self.edit_tags)
         h.button("rename", "Umbenennen", "Dateinamen der markierten Titel bearbeiten (F2)", self.rename_files)
+        h.button("wand", "Aktionen", "Massenbearbeitung wie in Mp3tag: Ersetzen, Entfernen, Groß/Klein, "
+                 "Dateiname ↔ Tag, Nummerieren, Ordner aus Tags … (Strg+Umschalt+E)", lambda: self.open_mass_edit())
         h.button("globe", "Online", "Tags aus Online-Datenbanken übernehmen (Strg+K)", self.open_online)
         an_menu = QMenu(self)
         an_menu.addAction(icon("pulse"), "BPM analysieren", self.analyze_bpm)
@@ -278,6 +306,8 @@ class MainWindow(QMainWindow):
         h.button("convert", "Konvertieren", "Markierte Titel mit ffmpeg umwandeln", self.open_convert)
         h.button("rekordbox", "rekordbox", "rekordbox-Playlists bearbeiten (XML oder Datenbank) – Strg+R",
                  lambda: self.open_rekordbox())
+        h.button("virtualdj", "VirtualDJ", "Datenbank und Listen von VirtualDJ bearbeiten – Strg+J",
+                 lambda: self.open_virtualdj())
         h.lay.addStretch(1)
         self.search = QLineEdit()
         self.search.setObjectName("SearchField")
@@ -415,7 +445,8 @@ class MainWindow(QMainWindow):
                           ("Ctrl+E", self.edit_tags), ("Ctrl+O", self.import_folder),
                           ("Ctrl+D", self.open_duplicates), ("Ctrl+K", self.open_online),
                           ("F2", self.rename_files), ("Ctrl+S", lambda: self.save_pending()),
-                          ("Ctrl+R", lambda: self.open_rekordbox())):
+                          ("Ctrl+R", lambda: self.open_rekordbox()), ("Ctrl+J", lambda: self.open_virtualdj()),
+                          ("Ctrl+Shift+E", lambda: self.open_mass_edit())):
             QShortcut(QKeySequence(seq), self, activated=slot)
         QShortcut(QKeySequence.Quit, self, activated=self.close)
 
@@ -1011,6 +1042,7 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         m.addAction(icon("tag"), "Tags bearbeiten …\tStrg+E", self.edit_tags)
         m.addAction(icon("rename"), "Dateiname bearbeiten …\tF2", self.rename_files)
+        m.addAction(icon("wand"), "Massenbearbeitung (Aktionen) …\tStrg+Umschalt+E", lambda: self.open_mass_edit())
         m.addAction(icon("globe"), "Tags online suchen …\tStrg+K", self.open_online)
         m.addAction(icon("pulse"), "BPM analysieren", self.analyze_bpm)
         m.addAction(icon("key"), "Tonart analysieren", self.analyze_key)
@@ -1027,6 +1059,16 @@ class MainWindow(QMainWindow):
                 rbm.addSeparator()
             for n in pls[:60]:
                 rbm.addAction(n.path_name(), lambda n=n: self._rb_add(ts, n))
+        vm = m.addMenu(icon("virtualdj"), "Zu VirtualDJ-Liste hinzufügen")
+        if self.vdj is None:
+            vm.addAction("VirtualDJ öffnen …", lambda: self.open_virtualdj())
+        else:
+            vm.addAction(icon("plus"), "Neue Liste …", lambda: self._vdj_add_to_new(ts))
+            vls = [n for n in self.vdj.playlists() if n.kind == "playlist"]
+            if vls:
+                vm.addSeparator()
+            for n in vls[:60]:
+                vm.addAction(n.path_name(), lambda n=n: self._vdj_add(ts, n))
         m.addAction(icon("convert"), "Konvertieren …", self.open_convert)
         m.addAction(icon("duplicates"), "Duplikate in Auswahl suchen …", lambda: self.open_duplicates(ts))
         pend = [t.id for t in ts if t.id in self.model.pending]
@@ -1166,6 +1208,8 @@ class MainWindow(QMainWindow):
                 if self.rb is not None and self.rb.update_path(t.path, new_path):
                     rb_moved = getattr(self, "_rb_moved", 0) + 1
                     self._rb_moved = rb_moved
+                if self.vdj is not None:
+                    self.vdj.update_path(t.path, new_path)
                 t.path = new_path
                 self.model.upsert([t])
                 ok += 1
@@ -1179,6 +1223,9 @@ class MainWindow(QMainWindow):
             msg += (f" In rekordbox wurde der Pfad von {self._rb_moved} Titel(n) angepasst – "
                     "bitte im rekordbox-Fenster speichern.")
             self.rekordbox_changed()
+        if self.vdj is not None and self.vdj.dirty:
+            msg += " Pfade in VirtualDJ angepasst – bitte im VirtualDJ-Fenster speichern."
+            self.virtualdj_changed()
         self.statusBar().showMessage(msg, 12000)
         if errors:
             QMessageBox.warning(self, "Umbenennen", "Nicht umbenannt:\n\n" + "\n".join(errors[:15]))
@@ -1539,6 +1586,8 @@ class MainWindow(QMainWindow):
                 continue
             if self.rb is not None:
                 self.rb.update_path(t.path, dst)
+            if self.vdj is not None:
+                self.vdj.update_path(t.path, dst)
             moved.append(t.id)
         self.lib.delete(moved)
         self.model.remove_ids(moved)
@@ -1774,6 +1823,161 @@ class MainWindow(QMainWindow):
                 ids[rt.id] = round((t.bitrate or 0) / 1000)
         return ids
 
+    # ------------------------------------------------------------------ VirtualDJ
+    def open_virtualdj(self, show=True):
+        if self.vdj_window is None:
+            self.vdj_window = VirtualDJWindow(self)
+        if show:
+            self.vdj_window.show()
+            self.vdj_window.raise_()
+            self.vdj_window.activateWindow()
+            if self.vdj is None:
+                QTimer.singleShot(0, lambda: self.vdj_window.load())
+        return self.vdj_window
+
+    def set_virtualdj(self, lib):
+        self.vdj = lib
+        self.virtualdj_changed()
+
+    def virtualdj_changed(self):
+        if self.vdj_window is not None and self.vdj_window.isVisible():
+            self.vdj_window._update_state()
+
+    def vdj_ids_in_mog(self):
+        """VirtualDJ-Track-ID -> Bitrate in kbps laut MOG (für Titel, die auch in MOG sind)."""
+        if self.vdj is None:
+            return {}
+        ids = {}
+        for t in self.model.all:
+            vt = self.vdj.track_for_path(t.path)
+            if vt is not None:
+                ids[vt.id] = round((t.bitrate or 0) / 1000)
+        return ids
+
+    def _vdj_add(self, tracks, node):
+        w = self.open_virtualdj(show=False)
+        added = w.add_tracks([t for t in tracks if not t.missing], node)
+        if w.isVisible():
+            w.refresh()
+        self.statusBar().showMessage(f"{added} Titel zu „{node.name}“ in VirtualDJ hinzugefügt – im VirtualDJ-"
+                                     "Fenster speichern.", 8000)
+
+    def _vdj_add_to_new(self, tracks):
+        from PySide6.QtWidgets import QInputDialog
+        name, ok = QInputDialog.getText(self, "Neue VirtualDJ-Liste", "Name:", text="Neue Liste")
+        if not ok or not name.strip() or self.vdj is None:
+            return
+        node = self.vdj.create_playlist(None, name.strip())
+        self._vdj_add(tracks, node)
+
+    # ------------------------------------------------------------------ Massenbearbeitung
+    def open_mass_edit(self):
+        ts = [t for t in self._need_selection("Massenbearbeitung") if not t.missing]
+        if not ts:
+            return
+        from .massedit_dialog import MassEditDialog
+        dlg = MassEditDialog(ts, self)
+        dlg.exec()
+
+    def _relocate(self, moves):
+        """moves: [(track, neuer_pfad)]. Benennt um bzw. verschiebt, hält Bibliothek, rekordbox und
+        VirtualDJ aktuell. Gibt (erledigt[(id, alt, neu)], fehler[]) zurück."""
+        import shutil
+        done, errors, stale_all = [], [], []
+        roots = [os.path.normpath(r) for r in self.lib.roots()]
+        for t, new_path in moves:
+            cur = self.model.by_id.get(t.id, t)
+            old = cur.path
+            if os.path.normcase(os.path.abspath(old)) == os.path.normcase(os.path.abspath(new_path)) and \
+                    old == new_path:
+                continue
+            self.player.release_file(old)
+            if os.path.dirname(old) == os.path.dirname(new_path):
+                ok, dst, msg = fileops.rename_file(old, os.path.splitext(os.path.basename(new_path))[0])
+                if not ok:
+                    errors.append(f"{os.path.basename(old)}: {msg}")
+                    continue
+            else:
+                dst = new_path
+                if os.path.exists(dst):
+                    errors.append(f"{os.path.basename(old)}: Ziel gibt es schon ({dst})")
+                    continue
+                try:
+                    os.makedirs(os.path.dirname(dst), exist_ok=True)
+                    shutil.move(old, dst)
+                except OSError as e:
+                    errors.append(f"{os.path.basename(old)}: {e}")
+                    continue
+                root = next((r for r in roots if os.path.normcase(old).startswith(os.path.normcase(r) + os.sep)),
+                            None)
+                if root and self.s.get("delete/remove_empty_dirs"):
+                    fileops.remove_empty_dirs(old, root)
+            stale_all += self.lib.rename_path(t.id, dst)
+            if self.rb is not None:
+                self.rb.update_path(old, dst)
+            if self.vdj is not None:
+                self.vdj.update_path(old, dst)
+            cur.path = dst
+            self.model.upsert([cur])
+            done.append((t.id, old, dst))
+        if stale_all:
+            self.model.remove_ids(stale_all)
+        if done:
+            if self.rb is not None:
+                self.rekordbox_changed()
+            if self.vdj is not None:
+                self.virtualdj_changed()
+        return done, errors
+
+    def apply_mass_edit(self, todo, label=None):
+        """todo: [(track, ergebnis)] aus actions.Planner. Tags werden vorgemerkt, Dateien sofort
+        umbenannt/verschoben. Gibt (zusammenfassung, fehler) zurück."""
+        from mog.core.track import TAG_FIELDS
+        undo_tags, changes = [], []
+        for t, r in todo:
+            if r["tags"]:
+                cur = self.model.by_id.get(t.id, t)
+                before = cur.tag_dict()
+                undo_tags.append((t.id, {k: ("" if before.get(k) is None else str(before.get(k)))
+                                         for k in r["tags"] if k in TAG_FIELDS}))
+                changes.append((cur, dict(r["tags"]), None, False))
+        n_tags = self.stage_changes(changes) if changes else 0
+        moves = [(t, r["path"]) for t, r in todo if r["path"]]
+        done, errors = self._relocate(moves) if moves else ([], [])
+        parts = []
+        if n_tags:
+            parts.append(f"Tags von {n_tags} Titel(n) vorgemerkt")
+        if done:
+            parts.append(f"{len(done)} Datei(en) umbenannt/verschoben")
+        summary = ", ".join(parts) or "Nichts geändert"
+        if self.rb is not None and done:
+            summary += " · rekordbox-Pfade angepasst (im rekordbox-Fenster speichern)"
+        if self.vdj is not None and done:
+            summary += " · VirtualDJ-Pfade angepasst (im VirtualDJ-Fenster speichern)"
+        if undo_tags or done:
+            self.mass_undo.append({"label": label or summary, "tags": undo_tags, "moves": done})
+            del self.mass_undo[:-10]
+        self._on_selection()
+        self.statusBar().showMessage(summary, 12000)
+        return summary, errors
+
+    def undo_mass_edit(self):
+        if not self.mass_undo:
+            return "Nichts rückgängig zu machen", []
+        info = self.mass_undo.pop()
+        moves = []
+        for tid, old, new in reversed(info["moves"]):
+            t = self.model.by_id.get(tid)
+            if t is not None and t.path == new:
+                moves.append((t, old))
+        done, errors = self._relocate(moves) if moves else ([], [])
+        changes = [(self.model.by_id[tid], vals, None, False) for tid, vals in info["tags"]
+                   if tid in self.model.by_id and vals]
+        n = self.stage_changes(changes) if changes else 0
+        summary = f"Zurückgenommen: {n} Tag-Änderung(en), {len(done)} Datei(en) zurückbenannt"
+        self.statusBar().showMessage(summary, 12000)
+        return summary, errors
+
     def reveal_in_list(self, path):
         from mog.core.rekordbox import norm_path
         target = norm_path(path)
@@ -1840,6 +2044,8 @@ class MainWindow(QMainWindow):
         self.table.viewport().update()
         if self.rb_window is not None:
             self.rb_window.retheme()
+        if self.vdj_window is not None:
+            self.vdj_window.retheme()
 
     # ------------------------------------------------------------------ Updates & Info
     def check_updates(self, manual=False, startup=False):
@@ -1982,6 +2188,18 @@ class MainWindow(QMainWindow):
             if r == QMessageBox.Save:
                 self.open_rekordbox(show=False)
                 if not self.rb_window.save():
+                    e.ignore()
+                    return
+        if not self._closing_ok and self.vdj is not None and self.vdj.dirty:
+            r = QMessageBox.question(self, "VirtualDJ", f"Es gibt {self.vdj.changes} ungespeicherte VirtualDJ-"
+                                     "Änderung(en). Jetzt speichern?",
+                                     QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel, QMessageBox.Save)
+            if r == QMessageBox.Cancel:
+                e.ignore()
+                return
+            if r == QMessageBox.Save:
+                self.open_virtualdj(show=False)
+                if not self.vdj_window.save():
                     e.ignore()
                     return
         if not self._closing_ok:

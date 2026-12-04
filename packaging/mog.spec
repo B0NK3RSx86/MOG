@@ -39,7 +39,7 @@ a = Analysis(
                    "sqlcipher3", "sqlcipher3.dbapi2"]
                   + collect_submodules("pyrekordbox")
                   + collect_submodules("sqlalchemy.dialects.sqlite")
-                  + collect_submodules("keyring.backends") + ["defusedxml.ElementTree"],
+                  + collect_submodules("keyring.backends") + ["defusedxml.ElementTree", "regex", "psutil"],
     excludes=["tkinter", "matplotlib", "PIL", "cryptography", "cairosvg", "fontTools", "IPython", "PySide6.QtWebEngineCore", "PySide6.QtWebEngineWidgets",
               "PySide6.Qt3DCore", "PySide6.QtQuick", "PySide6.QtQml", "PySide6.QtCharts",
               "PySide6.QtDataVisualization", "PySide6.QtPdf", "PySide6.QtBluetooth",

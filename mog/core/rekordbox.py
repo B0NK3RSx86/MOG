@@ -174,6 +174,21 @@ class RekordboxLibrary:
             self.remove_from_playlist(src, ids)
         return added
 
+    def key_name(self, musical, camelot):
+        """Schreibweise einer analysierten Tonart für diese Bibliothek: Kommt dieselbe Tonart in der
+        Sammlung schon vor, wird deren Schreibweise übernommen (z. B. „8A“ oder „Am“), sonst die
+        klassische („Am“), die rekordbox in seine eingestellte Anzeige umrechnet."""
+        from .keydetect import to_camelot
+        if not camelot:
+            return musical or ""
+        counts = {}
+        for t in self.tracks.values():
+            if t.key and to_camelot(t.key) == camelot:
+                counts[t.key] = counts.get(t.key, 0) + 1
+        if counts:
+            return max(counts.items(), key=lambda kv: kv[1])[0]
+        return musical or camelot
+
     def _check_editable(self, node):
         if node is None or (node.kind != "root" and not node.editable):
             raise RekordboxError("Intelligente oder System-Playlists können nicht bearbeitet werden.")
@@ -710,6 +725,13 @@ class DbLibrary(RekordboxLibrary):
         k = self.db.get_key(ScaleName=name).first()
         if k is not None:
             return k.ID
+        # gleiche Tonart in anderer Schreibweise (z. B. „Am“ statt „8A“)? Dann die vorhandene nehmen.
+        from .keydetect import to_camelot
+        cam = to_camelot(name)
+        if cam:
+            for k in self.db.get_key().all():
+                if k.ScaleName and to_camelot(k.ScaleName) == cam:
+                    return k.ID
         from uuid import uuid4
         from pyrekordbox.masterdb import models
         seq = max([x.Seq or 0 for x in self.db.get_key().all()] + [0]) + 1
@@ -718,6 +740,14 @@ class DbLibrary(RekordboxLibrary):
         self.db.add(k)
         self.db.flush()
         return k.ID
+
+    def key_name(self, musical, camelot):
+        from .keydetect import to_camelot
+        if camelot:
+            for k in self.db.get_key().all():
+                if k.ScaleName and to_camelot(k.ScaleName) == camelot:
+                    return k.ScaleName
+        return super().key_name(musical, camelot)
 
     def update_track(self, track_id, **values):
         c = self.content[track_id]

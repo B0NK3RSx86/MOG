@@ -3,16 +3,17 @@ import os
 
 from PySide6.QtCore import QAbstractTableModel, QMimeData, QModelIndex, QSize, Qt, Signal
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QDialog, QDialogButtonBox,
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
                                QFileDialog, QFormLayout, QHBoxLayout, QHeaderView, QInputDialog, QLabel,
                                QLineEdit, QMenu, QMessageBox, QPushButton, QSplitter, QTableView,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
-from mog.core import rekordbox as rbmod
+from mog.core import analysis, encoder, keydetect, rekordbox as rbmod
+from mog.core.bpm import BPM_RANGES
 from mog.core.keydetect import CAMELOT_TO_MUSICAL, camelot_sort_key
 from mog.core.track import format_bpm, format_duration
 
-from .dialogs import primary
+from .dialogs import primary, run_task
 from .icons import icon
 from .theme import C
 
@@ -265,20 +266,63 @@ class RBTrackEditor(QDialog):
 
 
 # --------------------------------------------------------------------------
+# Analyse-Optionen
+# --------------------------------------------------------------------------
+class AnalyzeOptions(QDialog):
+    def __init__(self, app, n, n_existing, n_in_mog, what, bpm_range, settings, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(f"{app}: {what} analysieren")
+        self.setMinimumWidth(480)
+        lay = QVBoxLayout(self)
+        t = QLabel(f"{n} Titel – {what}")
+        t.setObjectName("BigTitle")
+        lay.addWidget(t)
+        h = QLabel(f"MOG analysiert die Dateien selbst (parallel) und trägt die Werte direkt in {app} ein – "
+                   f"die Analyse in {app} ist für BPM und Tonart dann nicht mehr nötig. BPM-Bereich: "
+                   f"{bpm_range} (Einstellungen → Allgemein). Beatgrid, Wellenform und Phrasen erzeugt {app} "
+                   "weiterhin selbst. Gespeichert wird erst mit „Speichern“.")
+        h.setObjectName("Hint")
+        h.setWordWrap(True)
+        lay.addWidget(h)
+        self.overwrite = QCheckBox(f"Vorhandene Werte überschreiben ({n_existing} Titel haben schon Werte)")
+        self.overwrite.setVisible(n_existing > 0)
+        lay.addWidget(self.overwrite)
+        self.tags = QCheckBox(f"Auch in die Datei-Tags schreiben ({n_in_mog} Titel sind in MOG – "
+                              "wird vorgemerkt wie jede Tag-Änderung)")
+        self.tags.setEnabled(n_in_mog > 0)
+        self.tags.setChecked(n_in_mog > 0 and bool(settings.get("dj/analyze_tags")))
+        lay.addWidget(self.tags)
+        bb = QDialogButtonBox(QDialogButtonBox.Cancel)
+        ok = primary(QPushButton("Analysieren"))
+        bb.addButton(ok, QDialogButtonBox.AcceptRole)
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        lay.addWidget(bb)
+
+
+# --------------------------------------------------------------------------
 # Hauptfenster rekordbox
 # --------------------------------------------------------------------------
 class RekordboxWindow(QDialog):
+    """Fenster für eine DJ-Bibliothek. Die VirtualDJ-Variante (virtualdj_dialog.py) erbt davon und
+    ersetzt nur die oberste Zeile, das Laden und die Hinweise."""
+    APP = "rekordbox"
+
     def __init__(self, mw):
         super().__init__(mw)
         self.mw = mw
         self.s = mw.s
-        self.setWindowTitle("rekordbox")
+        self.setWindowTitle(self.APP)
         self.setWindowFlag(Qt.WindowMinMaxButtonsHint, True)
         self.resize(1180, 720)
         self.current = COLLECTION
 
         lay = QVBoxLayout(self)
-        # --- Variante
+        self._top_icons = self._build_top(lay)
+        self._build_body(lay)
+
+    def _build_top(self, lay):
+        """Oberste Zeile (Variante, Laden). Gibt [(knopf, iconname)] für retheme zurück."""
         top = QHBoxLayout()
         top.addWidget(QLabel("Variante:"))
         self.cmb = QComboBox()
@@ -300,6 +344,14 @@ class RekordboxWindow(QDialog):
         self.hint = QLabel("")
         self.hint.setWordWrap(True)
         lay.addWidget(self.hint)
+        self.cmb.currentIndexChanged.connect(self._kind_changed)
+        self.b_open.clicked.connect(lambda: self.open_xml())
+        self.b_new.clicked.connect(lambda: self.new_xml())
+        self.b_db.clicked.connect(lambda: self.load_db())
+        self.b_dbpath.clicked.connect(lambda: self.load_db(choose=True))
+        return [(self.b_open, "folder"), (self.b_new, "plus"), (self.b_db, "library"), (self.b_dbpath, "folder")]
+
+    def _build_body(self, lay):
 
         # --- Inhalt
         split = QSplitter(Qt.Horizontal)
@@ -365,9 +417,17 @@ class RekordboxWindow(QDialog):
         self.b_copyto.setMenu(self.m_copyto)
         self.m_copyto.aboutToShow.connect(lambda: self._fill_target_menu(self.m_copyto, copy=True))
         self.b_edit = QPushButton(icon("tag"), " Bearbeiten …")
+        self.b_analyze = QPushButton(icon("pulse"), " Analysieren")
+        self.b_analyze.setToolTip("BPM und Tonart der markierten Titel mit MOG analysieren und direkt in "
+                                  f"{self.APP} eintragen")
+        self.m_analyze = QMenu(self.b_analyze)
+        self.m_analyze.addAction(icon("pulse"), "BPM und Tonart analysieren", lambda: self.analyze(True, True))
+        self.m_analyze.addAction(icon("pulse"), "Nur BPM analysieren", lambda: self.analyze(True, False))
+        self.m_analyze.addAction(icon("key"), "Nur Tonart analysieren", lambda: self.analyze(False, True))
+        self.b_analyze.setMenu(self.m_analyze)
         self.b_show = QPushButton(icon("search"), " In MOG zeigen")
         for b in (self.b_add, self.b_remove, self.b_up, self.b_down, self.b_moveto, self.b_copyto,
-                  self.b_edit, self.b_show):
+                  self.b_edit, self.b_analyze, self.b_show):
             tb.addWidget(b)
         tb.addStretch()
         rl.addLayout(tb)
@@ -390,19 +450,14 @@ class RekordboxWindow(QDialog):
         bottom.addWidget(b_close)
         lay.addLayout(bottom)
 
-        self._icons = [(self.b_open, "folder"), (self.b_new, "plus"), (self.b_db, "library"),
-                       (self.b_dbpath, "folder"), (self.b_newpl, "plus"), (self.b_newfo, "folder"),
+        self._icons = list(self._top_icons) + [(self.b_newpl, "plus"), (self.b_newfo, "folder"),
                        (self.b_add, "plus"), (self.b_remove, "x"), (self.b_up, "up"), (self.b_down, "down"),
                        (self.b_moveto, "library"), (self.b_copyto, "plus"),
-                       (self.b_edit, "tag"), (self.b_show, "search"), (self.b_discard, "undo"),
+                       (self.b_edit, "tag"), (self.b_analyze, "pulse"), (self.b_show, "search"),
+                       (self.b_discard, "undo"),
                        (self.b_saveas, "save")]
 
         # --- Signale
-        self.cmb.currentIndexChanged.connect(self._kind_changed)
-        self.b_open.clicked.connect(lambda: self.open_xml())
-        self.b_new.clicked.connect(lambda: self.new_xml())
-        self.b_db.clicked.connect(lambda: self.load_db())
-        self.b_dbpath.clicked.connect(lambda: self.load_db(choose=True))
         self.tree.itemSelectionChanged.connect(self._on_node)
         self.tree.customContextMenuRequested.connect(self._tree_menu)
         self.tree.itemDoubleClicked.connect(lambda it, _c: self._rename(it.data(0, Qt.UserRole)))
@@ -435,6 +490,20 @@ class RekordboxWindow(QDialog):
     @property
     def lib(self):
         return self.mw.rb
+
+    def _set_lib(self, lib):
+        self.mw.set_rekordbox(lib)
+
+    def _notify(self):
+        self.mw.rekordbox_changed()
+
+    def _ids_in_mog(self):
+        return self.mw.rb_ids_in_mog()
+
+    def _collection(self):
+        lib = self.lib
+        coll = getattr(lib, "collection", None)
+        return coll() if callable(coll) else list(lib.tracks.values())
 
     def _kind(self):
         return self.cmb.currentData()
@@ -471,7 +540,7 @@ class RekordboxWindow(QDialog):
     def _ask_unsaved(self):
         if self.lib is None or not self.lib.dirty:
             return True
-        r = QMessageBox.question(self, "rekordbox", "Es gibt ungespeicherte rekordbox-Änderungen. Jetzt speichern?",
+        r = QMessageBox.question(self, self.APP, f"Es gibt ungespeicherte {self.APP}-Änderungen. Jetzt speichern?",
                                  QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel, QMessageBox.Save)
         if r == QMessageBox.Cancel:
             return False
@@ -497,14 +566,14 @@ class RekordboxWindow(QDialog):
         finally:
             QApplication.restoreOverrideCursor()
         self.s.set("rekordbox/xml", path)
-        self.mw.set_rekordbox(lib)
+        self._set_lib(lib)
         self.refresh()
 
     def new_xml(self):
         if not self._ask_unsaved():
             return
         from mog import __version__
-        self.mw.set_rekordbox(rbmod.XmlLibrary.new(__version__))
+        self._set_lib(rbmod.XmlLibrary.new(__version__))
         self.refresh()
 
     def load_db(self, choose=False):
@@ -525,7 +594,7 @@ class RekordboxWindow(QDialog):
         finally:
             QApplication.restoreOverrideCursor()
         self.s.set("rekordbox/db", path)
-        self.mw.set_rekordbox(lib)
+        self._set_lib(lib)
         if rbmod.rekordbox_running():
             QMessageBox.information(self, "rekordbox läuft", "rekordbox ist gerade geöffnet. Du kannst lesen und "
                                     "bearbeiten – zum Speichern muss rekordbox aber beendet sein.")
@@ -537,7 +606,7 @@ class RekordboxWindow(QDialog):
         has = lib is not None
         matches = has and lib.kind == self._kind()
         for b in (self.b_newpl, self.b_newfo, self.b_add, self.b_remove, self.b_up, self.b_down, self.b_edit,
-                  self.b_show, self.b_moveto, self.b_copyto, self.tree, self.table):
+                  self.b_analyze, self.b_show, self.b_moveto, self.b_copyto, self.tree, self.table):
             b.setEnabled(matches)
         if has and not matches:
             self.lbl_src.setText(f"Geladen ist: {lib.label} – zum Wechseln oben laden")
@@ -558,7 +627,7 @@ class RekordboxWindow(QDialog):
         self.b_discard.setEnabled(n > 0)
 
     def _changed(self):
-        self.mw.rekordbox_changed()
+        self._notify()
         self._update_state()
 
     def _fill_tree(self):
@@ -567,7 +636,7 @@ class RekordboxWindow(QDialog):
         self.tree.clear()
         lib = self.lib
         if lib is not None:
-            coll = QTreeWidgetItem([f"Sammlung ({len(lib.tracks):,})".replace(",", ".")])
+            coll = QTreeWidgetItem([f"Sammlung ({len(self._collection()):,})".replace(",", ".")])
             coll.setIcon(0, icon("library"))
             coll.setData(0, Qt.UserRole, COLLECTION)
             coll.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemIsDropEnabled)
@@ -615,9 +684,9 @@ class RekordboxWindow(QDialog):
             self.model.set_rows([], set())
             self.lbl_list.setText("")
             return
-        in_mog = self.mw.rb_ids_in_mog()
+        in_mog = self._ids_in_mog()
         if node == COLLECTION:
-            rows = list(lib.tracks.values())
+            rows = self._collection()
             self.lbl_list.setText(f"Sammlung · {len(rows):,} Titel".replace(",", "."))
             self.model.set_rows(rows, in_mog, sortable=True)
             self.table.setSortingEnabled(True)
@@ -652,7 +721,7 @@ class RekordboxWindow(QDialog):
         try:
             n = (self.lib.create_playlist if kind == "playlist" else self.lib.create_folder)(parent, name.strip())
         except rbmod.RekordboxError as e:
-            QMessageBox.warning(self, "rekordbox", str(e))
+            QMessageBox.warning(self, self.APP, str(e))
             return
         self.current = n
         self._changed()
@@ -729,8 +798,10 @@ class RekordboxWindow(QDialog):
         self._changed()
         self._fill_tree()
         self._on_node()
-        msg = f"{len(ids)} Titel in der Sammlung" + (f", {added} zur Playlist hinzugefügt" if node not in
-                                                     (None, COLLECTION) else "")
+        if node not in (None, COLLECTION) and node.kind == "playlist":
+            msg = f"{added} von {len(ids)} Titel(n) zu „{node.name}“ hinzugefügt"
+        else:
+            msg = f"{len(ids)} Titel in der Sammlung"
         self.lbl_state.setText(msg + f" · {self.lib.changes} ungespeicherte Änderung(en)")
         if errors:
             QMessageBox.warning(self, "Hinzufügen", "Nicht hinzugefügt:\n\n" + "\n".join(errors[:12]))
@@ -785,6 +856,10 @@ class RekordboxWindow(QDialog):
         m = QMenu(self)
         m.addAction(icon("tag"), "Bearbeiten …", lambda: self._edit_selected())
         m.addAction(icon("search"), "In MOG zeigen", lambda: self._show_in_mog())
+        am = m.addMenu(icon("pulse"), f"{len(ts)} Titel analysieren")
+        am.addAction("BPM und Tonart", lambda: self.analyze(True, True))
+        am.addAction("Nur BPM", lambda: self.analyze(True, False))
+        am.addAction("Nur Tonart", lambda: self.analyze(False, True))
         is_pl = node not in (None, COLLECTION) and node.kind == "playlist" and node.editable
         m.addSeparator()
         if is_pl:
@@ -794,6 +869,92 @@ class RekordboxWindow(QDialog):
             m.addSeparator()
             m.addAction(icon("x"), "Aus Playlist entfernen", lambda: self._remove_selected())
         m.exec(self.table.viewport().mapToGlobal(pos))
+
+    # ------------------------------------------------------------------ Analyse (BPM / Tonart)
+    def analyze(self, do_bpm=True, do_key=True):
+        lib = self.lib
+        if lib is None:
+            return
+        what = "BPM und Tonart" if do_bpm and do_key else ("BPM" if do_bpm else "Tonart")
+        ts = self._selected_tracks()
+        if not ts:
+            rows = list(self.model.rows)
+            if not rows:
+                return
+            if QMessageBox.question(self, f"{what} analysieren",
+                                    f"Keine Titel markiert. Alle {len(rows)} Titel dieser Ansicht analysieren?") \
+                    != QMessageBox.Yes:
+                return
+            ts = rows
+        found = [t for t in ts if t.path and os.path.exists(t.path)]
+        missing = len(ts) - len(found)
+        if not found:
+            QMessageBox.information(self, f"{what} analysieren", "Keine der Dateien ist erreichbar.")
+            return
+        ff = encoder.find_ffmpeg(self.s.get("tools/ffmpeg") or None)
+        if not ff:
+            QMessageBox.warning(self, f"{what} analysieren", "ffmpeg wurde nicht gefunden (Einstellungen → Encoder).")
+            return
+
+        def has(t):
+            return (not do_bpm or t.bpm) and (not do_key or t.key)
+
+        existing = [t for t in found if (do_bpm and t.bpm) or (do_key and t.key)]
+        mog_by_path = {rbmod.norm_path(m.path): m for m in self.mw.model.all}
+        in_mog = [t for t in found if rbmod.norm_path(t.path) in mog_by_path]
+        rng = self.s.get("bpm/range")
+        dlg = AnalyzeOptions(self.APP, len(found), len(existing), len(in_mog), what, rng, self.s, self)
+        if not dlg.exec():
+            return
+        overwrite = dlg.overwrite.isChecked()
+        also_tags = dlg.tags.isChecked()
+        if dlg.tags.isEnabled():
+            self.s.set("dj/analyze_tags", also_tags)
+        todo = found if overwrite else [t for t in found if not has(t)]
+        if not todo:
+            self.lbl_state.setText(f"Alle markierten Titel haben schon {what} – nichts zu tun.")
+            return
+        lo, hi = BPM_RANGES.get(rng, (78, 155))
+        rnd = self.s.get("bpm/round")
+        items = [(t.id, t.path, t.length, f"{t.artist} – {t.title}".strip(" –")) for t in todo]
+
+        def job(progress, cancel, _item):
+            return analysis.analyze_many(ff, items, do_bpm, do_key, lo, hi, rnd, progress=progress, cancel=cancel)
+
+        res = run_task(self, f"Analysiere {what} von {len(todo)} Titel(n) …", job)
+        if res is None:
+            return
+        notation = self.s.get("key/notation")
+        changed, failed, tag_changes = 0, 0, []
+        for r in res:
+            t = lib.tracks.get(r.id)
+            if t is None:
+                continue
+            vals, tag_vals = {}, {}
+            if do_bpm and r.bpm and (overwrite or not t.bpm):
+                vals["bpm"] = r.bpm
+                tag_vals["bpm"] = str(int(round(r.bpm))) if rnd else f"{r.bpm:.1f}"
+            if do_key and r.camelot and (overwrite or not t.key):
+                vals["key"] = lib.key_name(r.musical, r.camelot)
+                tag_vals["key"] = keydetect.format_key(r.musical, r.camelot, notation)
+            if not vals:
+                failed += 1 if r.error else 0
+                continue
+            lib.update_track(t.id, **vals)
+            changed += 1
+            m = mog_by_path.get(rbmod.norm_path(t.path))
+            if also_tags and m is not None:
+                tag_changes.append((m, tag_vals, None, False))
+        if tag_changes:
+            self.mw.stage_changes(tag_changes)
+        self._changed()
+        self.model.layoutChanged.emit()
+        msg = f"{what} für {changed} Titel eingetragen – noch nicht gespeichert"
+        if tag_changes:
+            msg += f", {len(tag_changes)} × in MOG vorgemerkt"
+        if failed or missing:
+            msg += f" · {failed + missing} ohne Ergebnis/nicht erreichbar"
+        self.lbl_state.setText(msg + f" · {lib.changes} ungespeicherte Änderung(en)")
 
     # ------------------------------------------------------------------ Verschieben / Kopieren
     def _fill_target_menu(self, menu, copy):
@@ -822,7 +983,7 @@ class RekordboxWindow(QDialog):
         try:
             node = self.lib.create_playlist(parent, name.strip())
         except rbmod.RekordboxError as e:
-            QMessageBox.warning(self, "rekordbox", str(e))
+            QMessageBox.warning(self, self.APP, str(e))
             return
         self._transfer(node, copy)
 
@@ -837,7 +998,7 @@ class RekordboxWindow(QDialog):
         try:
             added = self.lib.move_tracks(None if copy else src, target, ids, copy=copy)
         except rbmod.RekordboxError as e:
-            QMessageBox.warning(self, "rekordbox", str(e))
+            QMessageBox.warning(self, self.APP, str(e))
             return
         self._changed()
         self._fill_tree()
@@ -870,28 +1031,29 @@ class RekordboxWindow(QDialog):
             backup = lib.save(path)
         except rbmod.RekordboxError as e:
             QApplication.restoreOverrideCursor()
-            QMessageBox.warning(self, "rekordbox speichern", str(e))
+            QMessageBox.warning(self, f"{self.APP} speichern", str(e))
             return False
         except Exception as e:
             QApplication.restoreOverrideCursor()
-            QMessageBox.warning(self, "rekordbox speichern", f"Speichern fehlgeschlagen: {e}")
+            QMessageBox.warning(self, f"{self.APP} speichern", f"Speichern fehlgeschlagen: {e}")
             return False
         QApplication.restoreOverrideCursor()
         if lib.kind == rbmod.XML:
             self.s.set("rekordbox/xml", lib.source)
             self.lbl_state.setText(f"Gespeichert: {lib.source}")
         else:
-            self.lbl_state.setText(f"In rekordbox gespeichert · Sicherung: {backup}")
-        self.mw.rekordbox_changed()
+            self.lbl_state.setText(f"In {self.APP} gespeichert · Sicherung: {backup}" if backup
+                                   else f"In {self.APP} gespeichert")
+        self._notify()
         self.refresh()
         return True
 
     def discard(self):
         if self.lib is None or not self.lib.dirty:
             return
-        if QMessageBox.question(self, "Verwerfen", "Alle ungespeicherten rekordbox-Änderungen verwerfen?") \
+        if QMessageBox.question(self, "Verwerfen", f"Alle ungespeicherten {self.APP}-Änderungen verwerfen?") \
                 != QMessageBox.Yes:
             return
-        self.mw.set_rekordbox(self.lib.discard())
+        self._set_lib(self.lib.discard())
         self.current = COLLECTION
         self.refresh()

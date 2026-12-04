@@ -4,7 +4,7 @@ Musikarchiv-Verwaltung für DJs – für **Windows 10/11 x64** und **macOS Sequo
 
 ![MOG Logo](mog/resources/mog_icon_256.png)
 
-## Funktionen (Version 1.3)
+## Funktionen (Version 1.4)
 
 Alle Änderungen je Version: siehe [CHANGELOG.md](CHANGELOG.md).
 
@@ -19,17 +19,19 @@ Alle Änderungen je Version: siehe [CHANGELOG.md](CHANGELOG.md).
 | **Online-Tags** | MusicBrainz, Discogs (ideal für Label/Genre/Stil), Spotify, AcoustID (Erkennung am Klang). Auswählbar, welche Felder übernommen werden; Cover-Übernahme. |
 | **Analyse** | Lokale BPM-Analyse mit rekordbox-ähnlichen Bereichen (z. B. 78–155, 88–175) und Tonart-Erkennung – Anzeige wahlweise Camelot (8A), klassisch (Am) oder beides; Sortierung nach Camelot-Rad |
 | **Lautstärke** | Lautheit messen nach EBU R128 (LUFS, True Peak; Spalte „Lautheit“) und alle Titel auf einen gemeinsamen Pegel bringen – Ziel automatisch („optimal für die Auswahl“) oder fest (z. B. −9, −14 LUFS), Peak-Grenze gegen Übersteuern, Vorschau je Titel. MP3 verlustfrei in 1,5-dB-Schritten (Prinzip mp3gain), WAV/AIFF direkt in der Datei, FLAC/ALAC verlustfrei neu kodiert, Opus über den Kopf; AAC/OGG/WMA nur auf Wunsch per Neukodierung. Alternativ nur ReplayGain-Tags. Tags, Cover, Cue-Punkte und Erstellungsdatum bleiben erhalten; verlustfreie Änderungen lassen sich zurücknehmen. |
-| **rekordbox** | Zwei Varianten, umschaltbar: **XML** (offiziell, sicher – rekordbox liest die Datei als „rekordbox xml“ ein) oder **Datenbank** (direkt in rekordbox' `master.db`, inoffiziell; rekordbox muss beim Speichern geschlossen sein, vor jedem Speichern wird eine Sicherung angelegt). Playlists und Ordner anlegen, umbenennen, verschieben, löschen, Titel per Rechtsklick aus MOG hinzufügen, Reihenfolge ändern, Titel-Infos (Artist, Titel, BPM, Tonart, Bewertung, Kommentar …) bearbeiten. Umbenennen/Verschieben in MOG zieht die Pfade in rekordbox mit, beim Löschen warnt MOG vor Titeln, die in rekordbox-Playlists stecken. Titelliste mit Bitrate (kbps); markierte Titel per Knopf, Rechtsklick oder Ziehen in eine andere Playlist verschieben (mit Strg: kopieren). |
+| **rekordbox** | Zwei Varianten, umschaltbar: **XML** (offiziell, sicher – rekordbox liest die Datei als „rekordbox xml“ ein) oder **Datenbank** (direkt in rekordbox' `master.db`, inoffiziell; rekordbox muss beim Speichern geschlossen sein, vor jedem Speichern wird eine Sicherung angelegt). Playlists und Ordner anlegen, umbenennen, verschieben, löschen, Titel per Rechtsklick aus MOG hinzufügen, Reihenfolge ändern, Titel-Infos (Artist, Titel, BPM, Tonart, Bewertung, Kommentar …) bearbeiten. Umbenennen/Verschieben in MOG zieht die Pfade in rekordbox mit, beim Löschen warnt MOG vor Titeln, die in rekordbox-Playlists stecken. Titelliste mit Bitrate (kbps); markierte Titel per Knopf, Rechtsklick oder Ziehen in eine andere Playlist verschieben (mit Strg: kopieren). **BPM und Tonart direkt analysieren** (Knopf „Analysieren“): MOG ermittelt die Werte selbst und trägt sie in die Sammlung ein – die Analyse in rekordbox ist dafür nicht mehr nötig (Beatgrid, Wellenform und Phrasen erzeugt rekordbox weiterhin). |
+| **VirtualDJ** | Datenbanken (`database.xml` im Home-Ordner und auf jedem Laufwerk) und Listen („My Lists“) von VirtualDJ 2024–2026 bearbeiten – gleiches Fenster wie bei rekordbox: Listen und Ordner anlegen, umbenennen, verschieben, löschen, Titel aus MOG hinzufügen, verschieben/kopieren (auch per Ziehen), Titel-Infos bearbeiten, BPM und Tonart analysieren, Einträge fehlender Dateien bereinigen. Umbenennen/Verschieben in MOG zieht die Pfade mit. Cue-Punkte, Beatgrid und alles Unbekannte bleiben unverändert; gespeichert wird nur bei geschlossenem VirtualDJ und nach automatischer Sicherung. |
 | **Konvertieren** | ffmpeg ist eingebaut: MP3 320/V0/256/192, AAC, ALAC, FLAC, WAV/AIFF 16/24 Bit, Ogg, Opus. Tags & Cover werden übernommen, parallele Verarbeitung. |
 | **Große Archive** | Schnell auch bei 350.000+ Titeln: Bibliothek lädt im Hintergrund, Sortieren und Suchen in Sekundenbruchteilen. „Bibliothek → Bibliothek leeren“ setzt alles zurück (Dateien bleiben unberührt). |
 | **Ungespeicherte Änderungen** | Tag-, Online- und BPM-Änderungen werden vorgemerkt (orange), mit „Speichern“ (Strg+S) oder beim Beenden nach Rückfrage in die Dateien geschrieben – oder verworfen. |
 | **Dateinamen** | Umbenennen (F2) einzeln oder per Muster aus den Tags, mit Vorschau und Prüfung |
+| **Aktionen** | Massenbearbeitung wie in Mp3tag (Strg+Umschalt+E): Ersetzen (auch mit regulären Ausdrücken), Entfernen (Text, Zeichen, Klammerinhalte, doppelte Leerzeichen …), Groß-/Kleinschreibung mit Ausnahmen (DJ, feat., VIP …), Text einfügen, Felder formatieren/kopieren/zerlegen/leeren, „feat.“ in den Artist verschieben, automatisch nummerieren. Konverter: Dateiname → Tag, Tag → Dateiname, Tag → Tag, Textliste → Tag, Ordnerstruktur aus Tags. Mehrere Aktionen als Gruppe speichern, exportieren und mit einem Klick wiederholen; Live-Vorschau mit Konfliktprüfung; letzte Ausführung rückgängig machbar. |
 | **Spalten** | Breite und Reihenfolge frei veränderbar (Drag & Drop oder Rechtsklick auf den Spaltenkopf) |
 | **Darstellung** | Dunkel, Hell oder „Wie System“ (Extras → Darstellung) |
 | **Updates** | Sucht automatisch nach neuen Versionen (beim Start und alle 6 Stunden, täglich oder wöchentlich – Extras → Einstellungen). Neue Versionen erscheinen als Hinweis „Update“ neben der Versionsnummer und als Systembenachrichtigung; Installation mit einem Klick. Manuell: Extras → Nach Updates suchen |
 | **Player** | Integriert (Qt Multimedia/FFmpeg), spielt alle Formate. Farbige Wellenform (Bass/Mitten/Höhen) zum Spulen per Klick, wird zwischengespeichert. Leertaste = Play/Pause, Enter = Abspielen, Alt+←/→ = 10 s spulen. Ausgabegerät, Testton und Wiedergabe-Technik unter Extras → Einstellungen → Audio. |
 
-**Tastenkürzel:** Strg/⌘+F Suche · Strg/⌘+E Tags · F2 Umbenennen · Strg/⌘+S Speichern · Strg/⌘+K Online-Tags · Strg/⌘+D Duplikate · Strg/⌘+R rekordbox · Strg/⌘+O Ordner · Entf Löschen · Strg/⌘+Q Beenden
+**Tastenkürzel:** Strg/⌘+F Suche · Strg/⌘+E Tags · F2 Umbenennen · Strg/⌘+S Speichern · Strg/⌘+K Online-Tags · Strg/⌘+D Duplikate · Strg/⌘+R rekordbox · Strg/⌘+J VirtualDJ · Strg/⌘+Umschalt+E Aktionen · Strg/⌘+O Ordner · Entf Löschen · Strg/⌘+Q Beenden
 
 ## Starten aus dem Quellcode
 
@@ -89,6 +91,9 @@ mog/
     loudness.py        Lautheit messen (EBU R128) und angleichen (MP3 verlustfrei, WAV/AIFF, FLAC …)
     waveform.py        Wellenform berechnen und zwischenspeichern
     rekordbox.py       rekordbox-XML und -Datenbank (master.db)
+    virtualdj.py       VirtualDJ-Datenbanken (database.xml) und Listen (My Lists)
+    analysis.py        BPM + Tonart für viele Dateien parallel (für rekordbox/VirtualDJ)
+    actions.py         Massenbearbeitung: Aktionen und Konverter (wie Mp3tag)
     fingerprint.py     Chromaprint/fpcalc
     fileops.py         Löschen (Papierkorb/endgültig), im Finder/Explorer zeigen
   online/providers.py  MusicBrainz, Discogs, Spotify, AcoustID
@@ -115,7 +120,11 @@ python tests/test_security.py
 python tests/test_v131.py /tmp/mog_samples <fpcalc>
 QT_QPA_PLATFORM=offscreen MOG_NO_AUDIO=1 python tests/ui_v130.py <testdateien> <fpcalc> /tmp/shots6
 QT_QPA_PLATFORM=offscreen MOG_NO_AUDIO=1 python tests/ui_v120.py /tmp/mog_samples /tmp/shots5
+python tests/test_v140.py /tmp/mog_samples [master.db-Ordner]
+QT_QPA_PLATFORM=offscreen MOG_NO_AUDIO=1 python tests/ui_v140.py /tmp/mog_samples /tmp/shots7
 ```
+
+Unter Linux ohne laufenden PipeWire-Dienst stürzt Qts Audio-Gerätesuche ab – dann `QT_AUDIO_BACKEND=pulseaudio` setzen.
 
 Das fertig gebaute Programm hat einen Prüfmodus: `MOG_SELFTEST=selftest.txt MusicOrganizer` lädt alle Zusatzmodule und schreibt das Ergebnis in die Datei (läuft auch beim GitHub-Build).
 
@@ -125,9 +134,9 @@ Das fertig gebaute Programm hat einen Prüfmodus: `MOG_SELFTEST=selftest.txt Mus
 - Chromaprint / fpcalc – LGPL 2.1
 - mutagen – GPL v2+
 - pyrekordbox – MIT; SQLCipher (sqlcipher3) – BSD
+- regex – Apache 2.0; psutil – BSD
 - Logo-Schrift Sora – SIL Open Font License (nur zur Logo-Erzeugung, `tools/fonts/`)
 
 ## Ideen für die nächsten Schritte
 - Cue-Punkte aus rekordbox im Player anzeigen
-- Ordner-Umbenennung nach Tag-Muster (z. B. `Genre/Artist - Titel`)
 - Passende Titel nach Camelot-Rad und BPM vorschlagen

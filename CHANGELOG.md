@@ -1,5 +1,24 @@
 # Änderungen
 
+## 1.4.0
+- **Massenbearbeitung wie in Mp3tag** (neuer Knopf „Aktionen“, Rechtsklick → „Massenbearbeitung“, Strg+Umschalt+E):
+  - **Aktionen:** Ersetzen (wahlweise mit Groß-/Kleinschreibung oder nur ganze Wörter), Ersetzen mit regulären Ausdrücken (Rückverweise `$1`), Entfernen (Text, erste/letzte Zeichen, Klammerinhalte, einzelne Zeichen, alles ab/bis Text, doppelte Leerzeichen), Groß-/Kleinschreibung (Wortanfänge groß mit Ausnahmeliste wie DJ, feat., VIP, MC …, Satzanfang, GROSS, klein), Text einfügen, Feld formatieren, Feld zerlegen, Feld leeren, „feat. …“ aus dem Titel in den Artist verschieben, automatisch nummerieren (mit führenden Nullen, je Ordner neu, mit Gesamtzahl).
+  - **Konverter:** Dateiname → Tag (z. B. `%track% - %artist% - %title%`, `%_dummy%` überspringt Teile), Tag → Dateiname, Tag → Tag, Textliste/Zwischenablage → Tags (zeilenweise), Ordnerstruktur aus Tags (Dateien z. B. nach `Genre/Artist` verschieben).
+  - Jede Aktion wirkt auf ein Feld, den Dateinamen oder alle Text-Tags auf einmal.
+  - **Aktionsgruppen:** mehrere Aktionen hintereinander, einzeln an-/abschaltbar, per Ziehen sortierbar, als Gruppe speichern, exportieren/importieren und mit einem Klick wiederholen. Vier fertige Gruppen sind dabei.
+  - **Live-Vorschau** aller markierten Titel: geänderte Werte hervorgehoben, alter Wert im Tooltip, Probleme (doppelte oder schon vorhandene Dateinamen, leere Namen) markiert und beim Ausführen ausgelassen. Auch bei sehr großen Auswahlen flüssig.
+  - Tag-Änderungen werden wie gewohnt vorgemerkt („Speichern“ schreibt sie in die Dateien), Dateien sofort umbenannt/verschoben. **„Letzte Ausführung rückgängig“** nimmt beides zurück. rekordbox- und VirtualDJ-Pfade werden mitgezogen.
+  - Reguläre Ausdrücke laufen mit Zeitlimit – ein Muster, das „ewig“ rechnen würde, hängt das Programm nicht auf.
+- **VirtualDJ-Datenbank bearbeiten** (neuer Knopf „VirtualDJ“, Strg+J):
+  - Findet den Home-Ordner von VirtualDJ automatisch (Registry, `AppData\Local\VirtualDJ`, früher `Dokumente\VirtualDJ`; macOS `Library/Application Support/VirtualDJ`) oder per Auswahl, dazu die Datenbanken aller angeschlossenen Laufwerke (`<Laufwerk>:\VirtualDJ\database.xml`).
+  - Gleiches Fenster wie bei rekordbox: Sammlung und Listen („My Lists“) mit BPM, Tonart, Bewertung, Länge, kbps, „In MOG“. Listen und Ordner anlegen, umbenennen, verschieben, löschen; Titel aus MOG hinzufügen (auch per Rechtsklick im Hauptfenster), zwischen Listen verschieben/kopieren (auch per Ziehen), Reihenfolge ändern; Titel-Infos bearbeiten.
+  - BPM und Tonart werden so eingetragen, dass die Decks sie benutzen (auch der Analysewert von VirtualDJ).
+  - „Fehlende Dateien“ zeigt Einträge ohne Datei (nur auf angeschlossenen Laufwerken) und entfernt sie auf Wunsch.
+  - Umbenennen/Verschieben in MOG zieht die Pfade in Datenbank und Listen mit.
+  - Sicher: Gespeichert wird nur bei geschlossenem VirtualDJ, vorher legt MOG eine Sicherung aller betroffenen Dateien an. Cue-Punkte, Beatgrid, Flags und alles Unbekannte bleiben unverändert; geschrieben wird im Format von VirtualDJ. Dateien mit eingebetteten Entitäten werden abgewiesen.
+- **BPM und Tonart direkt in rekordbox (und VirtualDJ) analysieren:** Neuer Knopf „Analysieren“ im rekordbox- und im VirtualDJ-Fenster (auch per Rechtsklick). MOG analysiert die markierten Titel selbst – parallel auf mehreren Kernen, je Datei nur einmal dekodiert – und trägt die Werte direkt in die Sammlung ein; die Analyse in rekordbox ist dafür nicht mehr nötig. Wahlweise vorhandene Werte überschreiben und die Ergebnisse zusätzlich in die Datei-Tags schreiben. Die Tonart wird in der Schreibweise eingetragen, die die Sammlung schon benutzt (z. B. „8A“ oder „Am“); in der rekordbox-Datenbank wird keine doppelte Tonart mehr angelegt, wenn dieselbe schon unter anderem Namen existiert. Hinweis: Die Analyseverfahren von rekordbox sind nicht öffentlich, einzelne Werte können abweichen; Beatgrid, Wellenform und Phrasen erzeugt rekordbox weiterhin selbst.
+- Neue Abhängigkeit `regex` (reguläre Ausdrücke mit Zeitlimit); der Selbsttest beim Build prüft die neuen Module.
+
 ## 1.3.2
 - Beschriftung im Player und im Duplikat-Dialog: „Stop“ statt „Stopp“.
 

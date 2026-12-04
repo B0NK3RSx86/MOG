@@ -80,10 +80,29 @@ def _selftest(out_path):
             raise RuntimeError(f"kein Schlüsselbund-Backend gefunden ({name})")
         return f"{name} ({len(eps)} Backends registriert)"
 
+    def new_140():
+        import tempfile
+
+        from mog.core import actions, virtualdj
+        assert actions._HAS_TIMEOUT, "Paket „regex“ fehlt (Zeitlimit für reguläre Ausdrücke)"
+        p = actions.Planner([{"type": "regex", "field": "title", "pattern": r"^(.+) - (.+)$", "repl": "$2 - $1"}], [])
+        assert len(p) == 0
+        home = tempfile.mkdtemp()
+        with open(os.path.join(home, "database.xml"), "w", encoding="utf-8") as f:
+            f.write('<?xml version="1.0" encoding="UTF-8"?>\n<VirtualDJ_Database Version="2026">\n'
+                    ' <Song FilePath="C:\\a.mp3" FileSize="1">\n  <Tags Author="A" Title="B" Bpm="0.5" />\n'
+                    ' </Song>\n</VirtualDJ_Database>\n')
+        lib = virtualdj.VdjLibrary.load(home, roots=[])
+        t = next(iter(lib.tracks.values()))
+        assert t.bpm == 120.0, t.bpm
+        import psutil
+        return f"Aktionen OK (regex {actions._rx.__version__}), VirtualDJ OK, psutil {psutil.__version__}"
+
     check("sqlcipher3", sqlcipher)
     check("keyring/defusedxml", keychain)
     check("pyrekordbox", pyrekordbox)
     check("mog", mog_modules)
+    check("1.4.0", new_140)
     lines.append("SELFTEST " + ("OK" if ok else "FAILED"))
     with open(out_path, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
