@@ -1,5 +1,23 @@
 # Änderungen
 
+## 1.5.0
+- **Cover-Download für viele Titel auf einmal** (neuer Knopf „Cover“, Rechtsklick → „Cover-Download …“):
+  - Sucht Cover bei **Cover Art Archive (MusicBrainz)**, **iTunes**, **Deezer** (alle ohne Zugangsdaten), **Discogs** und **Spotify** (mit den Zugangsdaten aus den Einstellungen) – Quellen einzeln wählbar.
+  - Jeder Treffer wird bewertet (Artist, Titel, Album, Länge). **Sichere Treffer werden automatisch übernommen**, unsichere zur Prüfung vorgelegt. „Anderes Cover …“ zeigt weitere Treffer als Vorschaubilder, „Eigenes Bild …“ nimmt eine Datei.
+  - Titel desselben Albums im selben Ordner werden nur einmal gesucht und bekommen dasselbe Cover.
+  - Wahlweise nur Titel ohne Cover oder alle. Große Bilder werden auf eine Höchstgröße verkleinert (Standard 1000 px), zu kleine (< 300 px) verworfen.
+  - Optional zusätzlich `cover.jpg` in den Ordner legen.
+  - Die Cover werden **vorgemerkt** wie jede Tag-Änderung – „Speichern“ schreibt sie in die Dateien, „Verwerfen“ nimmt sie zurück.
+  - **Nach dem Einlesen** fragt MOG, ob für neu aufgenommene Titel ohne Cover gleich gesucht werden soll (abschaltbar mit „Nicht mehr fragen“).
+- **Ordner umbenennen** (Rechtsklick → „Ordner umbenennen …“, Umschalt+F2):
+  - Der ganze Ordner bekommt einen neuen Namen – Cover-Bilder, .cue, .nfo und alle anderen Dateien bleiben darin.
+  - Einzeln oder viele auf einmal: Tabelle alt → neu, Namen direkt eintippen oder per **Muster aus Tags** bilden (z. B. `%albumartist% - %album% (%year%)`; fehlt der Album-Artist bei gemischten Artists, wird „Various Artists“ genommen). Dazu Ersetzen, Groß-/Kleinschreibung, Klammerinhalte oder doppelte Leerzeichen entfernen – auf alle oder nur die markierten Zeilen.
+  - Wahlweise auch die Ordner eine oder zwei Ebenen höher (z. B. Artist-Ordner). Eingelesene Quellen selbst werden nicht angeboten.
+  - Prüft vor dem Umbenennen auf doppelte oder schon vorhandene Namen, ungültige Zeichen und uneinheitliche Tag-Werte.
+  - Bibliothek, Ansicht, rekordbox- und VirtualDJ-Pfade werden angepasst; Quellen innerhalb des Ordners werden mit umbenannt. Reine Änderungen der Groß-/Kleinschreibung funktionieren auch unter Windows und macOS.
+  - **Rückgängig** über „Letzte Ausführung rückgängig“ in der Massenbearbeitung.
+- Der Selbsttest beim Build prüft zusätzlich das Verkleinern von Bildern und das Umbenennen von Ordnern.
+
 ## 1.4.0
 - **Massenbearbeitung wie in Mp3tag** (neuer Knopf „Aktionen“, Rechtsklick → „Massenbearbeitung“, Strg+Umschalt+E):
   - **Aktionen:** Ersetzen (wahlweise mit Groß-/Kleinschreibung oder nur ganze Wörter), Ersetzen mit regulären Ausdrücken (Rückverweise `$1`), Entfernen (Text, erste/letzte Zeichen, Klammerinhalte, einzelne Zeichen, alles ab/bis Text, doppelte Leerzeichen), Groß-/Kleinschreibung (Wortanfänge groß mit Ausnahmeliste wie DJ, feat., VIP, MC …, Satzanfang, GROSS, klein), Text einfügen, Feld formatieren, Feld zerlegen, Feld leeren, „feat. …“ aus dem Titel in den Artist verschieben, automatisch nummerieren (mit führenden Nullen, je Ordner neu, mit Gesamtzahl).

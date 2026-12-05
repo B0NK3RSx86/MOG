@@ -58,6 +58,7 @@ class ScanResult:
         self.errors = []          # (pfad, meldung)
         self.missing_ids = []
         self.restored_ids = []
+        self.new_paths = []        # neu aufgenommene Dateien (z. B. für die Cover-Abfrage)
         self.cancelled = False
 
 
@@ -107,6 +108,8 @@ def scan(sources, db_path, progress=None, batch=None, status=None, cancel=None,
                         res.updated += 1
                     else:
                         res.new += 1
+                        if len(res.new_paths) < 200000:
+                            res.new_paths.append(t.path)
                 except TagError as e:
                     if "Video" not in str(e):
                         res.errors.append((path, str(e)))

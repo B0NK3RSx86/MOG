@@ -194,6 +194,32 @@ class Library:
             self.con.execute("UPDATE tracks SET path=? WHERE id=?", (new_path, track_id))
         return stale
 
+    def rename_folder(self, old_dir, new_dir):
+        """Passt nach dem Umbenennen eines Ordners die Pfade aller Titel darin an (ein Rutsch).
+        Gibt {id: neuer_pfad} zurück. Quellen innerhalb des Ordners werden mit umbenannt."""
+        old_dir, new_dir = norm_path(old_dir), norm_path(new_dir)
+        pre = old_dir.rstrip(os.sep) + os.sep
+        # Bereichsabfrage über den eindeutigen Pfad-Index statt LIKE (schnell auch bei 350.000 Titeln)
+        hi = pre[:-1] + chr(ord(os.sep) + 1)
+        rows = self.con.execute("SELECT id, path FROM tracks WHERE path >= ? AND path < ?", (pre, hi)).fetchall()
+        if os.name == "nt":       # Windows: Groß-/Kleinschreibung im gespeicherten Pfad kann abweichen
+            low = pre.lower()
+            seen = {r[0] for r in rows}
+            rows += [r for r in self.con.execute("SELECT id, path FROM tracks WHERE lower(path) LIKE ? ESCAPE '!'",
+                                                 (low.replace("!", "!!").replace("%", "!%").replace("_", "!_")
+                                                  + "%",)) if r[0] not in seen]
+        changed = {}
+        with self.con:
+            for tid, path in rows:
+                new = new_dir.rstrip(os.sep) + os.sep + path[len(pre):]
+                self.con.execute("UPDATE tracks SET path=? WHERE id=?", (new, tid))
+                changed[tid] = new
+            for (r,) in self.con.execute("SELECT path FROM roots").fetchall():
+                if r == old_dir or r.startswith(pre):
+                    nr = new_dir if r == old_dir else new_dir.rstrip(os.sep) + os.sep + r[len(pre):]
+                    self.con.execute("UPDATE roots SET path=? WHERE path=?", (nr, r))
+        return changed
+
     # --- Hash / Fingerprint ---------------------------------------------
     def get_hash(self, track_id):
         r = self.con.execute("SELECT audio_hash FROM tracks WHERE id=?", (track_id,)).fetchone()

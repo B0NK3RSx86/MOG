@@ -98,11 +98,34 @@ def _selftest(out_path):
         import psutil
         return f"Aktionen OK (regex {actions._rx.__version__}), VirtualDJ OK, psutil {psutil.__version__}"
 
+    def new_150():
+        import tempfile
+
+        from PySide6.QtCore import QBuffer, QByteArray, QIODevice
+        from PySide6.QtGui import QColor, QGuiApplication, QImage
+
+        from mog.core import covers, folders
+        _app = QGuiApplication.instance() or QGuiApplication([])  # noqa: F841 – Bild-Plugins brauchen eine App
+        img = QImage(1600, 1600, QImage.Format_RGB32)
+        img.fill(QColor("#FF4D6D"))
+        ba = QByteArray()
+        buf = QBuffer(ba)
+        buf.open(QIODevice.WriteOnly)
+        assert img.save(buf, "PNG"), "PNG schreiben"
+        out = covers.prepare(bytes(ba), 1000, 300)
+        assert out and out[1] == "image/jpeg" and out[2] == 1000, "JPEG-Plugin fehlt (Cover verkleinern)"
+        base = tempfile.mkdtemp()
+        os.makedirs(os.path.join(base, "alt"))
+        folders.rename_dir(os.path.join(base, "alt"), os.path.join(base, "Alt"))
+        assert os.path.isdir(os.path.join(base, "Alt"))
+        return f"Cover verkleinern OK ({len(out[0]) // 1024} KB), Ordner umbenennen OK"
+
     check("sqlcipher3", sqlcipher)
     check("keyring/defusedxml", keychain)
     check("pyrekordbox", pyrekordbox)
     check("mog", mog_modules)
     check("1.4.0", new_140)
+    check("1.5.0", new_150)
     lines.append("SELFTEST " + ("OK" if ok else "FAILED"))
     with open(out_path, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")

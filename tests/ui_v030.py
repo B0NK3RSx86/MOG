@@ -43,6 +43,7 @@ def pump(n=60):
 
 w = MainWindow()
 w.s.set("update/auto", False)
+w.s.set("covers/ask_after_scan", False)
 w.resize(1440, 860)
 w.show()
 w.start_scan([samples])

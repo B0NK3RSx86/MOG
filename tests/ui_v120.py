@@ -104,6 +104,7 @@ def pump(n=40):
 
 w = MainWindow()
 w.s.set("update/auto", False)
+w.s.set("covers/ask_after_scan", False)
 w.resize(1400, 820)
 w.show()
 w.start_scan([lib_dir])

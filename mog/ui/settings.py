@@ -48,6 +48,12 @@ DEFAULTS = {
     "virtualdj/home": "",          # Home-Ordner von VirtualDJ (leer = automatisch suchen)
     "massedit/groups": "",         # eigene Aktionsgruppen (JSON)
     "massedit/last": "",           # zuletzt benutzte Aktionen (JSON)
+    "covers/ask_after_scan": True, # nach dem Einlesen fragen, ob Cover gesucht werden sollen
+    "covers/sources": "",          # gewählte Cover-Quellen (Komma-Liste, leer = alle verfügbaren)
+    "covers/max_px": 1000,
+    "covers/only_missing": True,
+    "covers/folder_jpg": False,
+    "folders/pattern": "",         # zuletzt benutztes Muster für „Ordner umbenennen“
 }
 
 

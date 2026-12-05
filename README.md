@@ -4,7 +4,7 @@ Musikarchiv-Verwaltung für DJs – für **Windows 10/11 x64** und **macOS Sequo
 
 ![MOG Logo](mog/resources/mog_icon_256.png)
 
-## Funktionen (Version 1.4)
+## Funktionen (Version 1.5)
 
 Alle Änderungen je Version: siehe [CHANGELOG.md](CHANGELOG.md).
 
@@ -26,12 +26,14 @@ Alle Änderungen je Version: siehe [CHANGELOG.md](CHANGELOG.md).
 | **Ungespeicherte Änderungen** | Tag-, Online- und BPM-Änderungen werden vorgemerkt (orange), mit „Speichern“ (Strg+S) oder beim Beenden nach Rückfrage in die Dateien geschrieben – oder verworfen. |
 | **Dateinamen** | Umbenennen (F2) einzeln oder per Muster aus den Tags, mit Vorschau und Prüfung |
 | **Aktionen** | Massenbearbeitung wie in Mp3tag (Strg+Umschalt+E): Ersetzen (auch mit regulären Ausdrücken), Entfernen (Text, Zeichen, Klammerinhalte, doppelte Leerzeichen …), Groß-/Kleinschreibung mit Ausnahmen (DJ, feat., VIP …), Text einfügen, Felder formatieren/kopieren/zerlegen/leeren, „feat.“ in den Artist verschieben, automatisch nummerieren. Konverter: Dateiname → Tag, Tag → Dateiname, Tag → Tag, Textliste → Tag, Ordnerstruktur aus Tags. Mehrere Aktionen als Gruppe speichern, exportieren und mit einem Klick wiederholen; Live-Vorschau mit Konfliktprüfung; letzte Ausführung rückgängig machbar. |
+| **Cover-Download** | Cover für viele Titel auf einmal suchen (Cover Art Archive, iTunes, Deezer, Discogs, Spotify): sichere Treffer automatisch, unsichere zur Prüfung mit Vorschau; ein Album wird nur einmal gesucht; Bilder auf Wunsch verkleinert; optional `cover.jpg` im Ordner. Nach dem Einlesen fragt MOG auf Wunsch gleich nach. Alles wird vorgemerkt und erst mit „Speichern“ geschrieben. |
+| **Ordner umbenennen** | Ganze Ordner (mit Cover-Bildern und allen anderen Dateien) einzeln oder nach Tag-Muster umbenennen, z. B. `%albumartist% - %album% (%year%)`, dazu Ersetzen und Schreibweise; Vorschau mit Konfliktprüfung, rekordbox/VirtualDJ werden angepasst, rückgängig machbar (Umschalt+F2). |
 | **Spalten** | Breite und Reihenfolge frei veränderbar (Drag & Drop oder Rechtsklick auf den Spaltenkopf) |
 | **Darstellung** | Dunkel, Hell oder „Wie System“ (Extras → Darstellung) |
 | **Updates** | Sucht automatisch nach neuen Versionen (beim Start und alle 6 Stunden, täglich oder wöchentlich – Extras → Einstellungen). Neue Versionen erscheinen als Hinweis „Update“ neben der Versionsnummer und als Systembenachrichtigung; Installation mit einem Klick. Manuell: Extras → Nach Updates suchen |
 | **Player** | Integriert (Qt Multimedia/FFmpeg), spielt alle Formate. Farbige Wellenform (Bass/Mitten/Höhen) zum Spulen per Klick, wird zwischengespeichert. Leertaste = Play/Pause, Enter = Abspielen, Alt+←/→ = 10 s spulen. Ausgabegerät, Testton und Wiedergabe-Technik unter Extras → Einstellungen → Audio. |
 
-**Tastenkürzel:** Strg/⌘+F Suche · Strg/⌘+E Tags · F2 Umbenennen · Strg/⌘+S Speichern · Strg/⌘+K Online-Tags · Strg/⌘+D Duplikate · Strg/⌘+R rekordbox · Strg/⌘+J VirtualDJ · Strg/⌘+Umschalt+E Aktionen · Strg/⌘+O Ordner · Entf Löschen · Strg/⌘+Q Beenden
+**Tastenkürzel:** Strg/⌘+F Suche · Strg/⌘+E Tags · F2 Umbenennen · Strg/⌘+S Speichern · Strg/⌘+K Online-Tags · Strg/⌘+D Duplikate · Strg/⌘+R rekordbox · Strg/⌘+J VirtualDJ · Strg/⌘+Umschalt+E Aktionen · Umschalt+F2 Ordner umbenennen · Strg/⌘+O Ordner · Entf Löschen · Strg/⌘+Q Beenden
 
 ## Starten aus dem Quellcode
 
@@ -94,6 +96,8 @@ mog/
     virtualdj.py       VirtualDJ-Datenbanken (database.xml) und Listen (My Lists)
     analysis.py        BPM + Tonart für viele Dateien parallel (für rekordbox/VirtualDJ)
     actions.py         Massenbearbeitung: Aktionen und Konverter (wie Mp3tag)
+    covers.py          Cover-Download für viele Titel (Suche, Bewertung, Verkleinern)
+    folders.py         Ordner umbenennen (Muster, Prüfung, Umbenennen)
     fingerprint.py     Chromaprint/fpcalc
     fileops.py         Löschen (Papierkorb/endgültig), im Finder/Explorer zeigen
   online/providers.py  MusicBrainz, Discogs, Spotify, AcoustID
@@ -122,6 +126,8 @@ QT_QPA_PLATFORM=offscreen MOG_NO_AUDIO=1 python tests/ui_v130.py <testdateien> <
 QT_QPA_PLATFORM=offscreen MOG_NO_AUDIO=1 python tests/ui_v120.py /tmp/mog_samples /tmp/shots5
 python tests/test_v140.py /tmp/mog_samples [master.db-Ordner]
 QT_QPA_PLATFORM=offscreen MOG_NO_AUDIO=1 python tests/ui_v140.py /tmp/mog_samples /tmp/shots7
+QT_QPA_PLATFORM=offscreen python tests/test_v150.py /tmp/mog_samples
+QT_QPA_PLATFORM=offscreen MOG_NO_AUDIO=1 python tests/ui_v150.py /tmp/mog_samples /tmp/shots8
 ```
 
 Unter Linux ohne laufenden PipeWire-Dienst stürzt Qts Audio-Gerätesuche ab – dann `QT_AUDIO_BACKEND=pulseaudio` setzen.

@@ -15,7 +15,7 @@ from mog import APP_NAME, __version__
 from mog.core import bpm as bpmmod, encoder, fileops, pending as pendingmod, scanner, tags as tagio
 from mog.core import keydetect, loudness as loudmod, rekordbox as rbmod, updater, waveform
 from mog.core.formats import dialog_filter
-from mog.core.library import Library
+from mog.core.library import Library, norm_path
 from mog.core.track import format_bpm, format_duration, format_size
 
 from .convert_dialog import ConvertDialog
@@ -291,6 +291,8 @@ class MainWindow(QMainWindow):
         h.button("duplicates", "Duplikate", "Doppelte Titel finden und löschen (Strg+D)", self.open_duplicates)
         h.button("tag", "Tags", "Tags der markierten Titel bearbeiten (Strg+E)", self.edit_tags)
         h.button("rename", "Umbenennen", "Dateinamen der markierten Titel bearbeiten (F2)", self.rename_files)
+        h.button("image", "Cover", "Cover für die markierten Titel automatisch suchen und einfügen "
+                 "(Cover Art Archive, iTunes, Deezer, Discogs, Spotify)", lambda: self.open_cover_download())
         h.button("wand", "Aktionen", "Massenbearbeitung wie in Mp3tag: Ersetzen, Entfernen, Groß/Klein, "
                  "Dateiname ↔ Tag, Nummerieren, Ordner aus Tags … (Strg+Umschalt+E)", lambda: self.open_mass_edit())
         h.button("globe", "Online", "Tags aus Online-Datenbanken übernehmen (Strg+K)", self.open_online)
@@ -446,7 +448,8 @@ class MainWindow(QMainWindow):
                           ("Ctrl+D", self.open_duplicates), ("Ctrl+K", self.open_online),
                           ("F2", self.rename_files), ("Ctrl+S", lambda: self.save_pending()),
                           ("Ctrl+R", lambda: self.open_rekordbox()), ("Ctrl+J", lambda: self.open_virtualdj()),
-                          ("Ctrl+Shift+E", lambda: self.open_mass_edit())):
+                          ("Ctrl+Shift+E", lambda: self.open_mass_edit()),
+                          ("Shift+F2", lambda: self.open_folder_rename())):
             QShortcut(QKeySequence(seq), self, activated=slot)
         QShortcut(QKeySequence.Quit, self, activated=self.close)
 
@@ -908,6 +911,8 @@ class MainWindow(QMainWindow):
         if res.cancelled:
             msg = "Abgebrochen – " + msg
         self.statusBar().showMessage(msg, 12000)
+        if res.new_paths and not res.cancelled and self.s.get("covers/ask_after_scan"):
+            QTimer.singleShot(300, lambda paths=list(res.new_paths): self._ask_covers_for_new(paths))
         if res.errors:
             lines = "\n".join(f"{os.path.basename(p)}: {e}" for p, e in res.errors[:20])
             QMessageBox.warning(self, "Einlesen abgeschlossen",
@@ -1042,7 +1047,9 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         m.addAction(icon("tag"), "Tags bearbeiten …\tStrg+E", self.edit_tags)
         m.addAction(icon("rename"), "Dateiname bearbeiten …\tF2", self.rename_files)
+        m.addAction(icon("folder"), "Ordner umbenennen …\tUmschalt+F2", lambda: self.open_folder_rename())
         m.addAction(icon("wand"), "Massenbearbeitung (Aktionen) …\tStrg+Umschalt+E", lambda: self.open_mass_edit())
+        m.addAction(icon("image"), "Cover-Download …", lambda: self.open_cover_download())
         m.addAction(icon("globe"), "Tags online suchen …\tStrg+K", self.open_online)
         m.addAction(icon("pulse"), "BPM analysieren", self.analyze_bpm)
         m.addAction(icon("key"), "Tonart analysieren", self.analyze_key)
@@ -1965,6 +1972,10 @@ class MainWindow(QMainWindow):
         if not self.mass_undo:
             return "Nichts rückgängig zu machen", []
         info = self.mass_undo.pop()
+        if info.get("folders"):
+            back = [(new, old) for old, new in info["folders"]]
+            summary, errors = self.apply_folder_renames(back, record_undo=False)
+            return "Zurückgenommen: " + summary, errors
         moves = []
         for tid, old, new in reversed(info["moves"]):
             t = self.model.by_id.get(tid)
@@ -1975,6 +1986,93 @@ class MainWindow(QMainWindow):
                    if tid in self.model.by_id and vals]
         n = self.stage_changes(changes) if changes else 0
         summary = f"Zurückgenommen: {n} Tag-Änderung(en), {len(done)} Datei(en) zurückbenannt"
+        self.statusBar().showMessage(summary, 12000)
+        return summary, errors
+
+    # ------------------------------------------------------------------ Cover-Download
+    def open_cover_download(self, tracks=None, title_hint=""):
+        ts = tracks if tracks is not None else self._need_selection("Cover-Download")
+        ts = [t for t in ts if not t.missing]
+        if not ts:
+            return
+        from .cover_dialog import CoverDownloadDialog
+        CoverDownloadDialog(ts, self, title_hint).exec()
+
+    def _ask_covers_for_new(self, paths):
+        from PySide6.QtWidgets import QCheckBox
+        from .dialogs import BUSY
+        if BUSY[0]:
+            return
+        wanted = {norm_path(p) for p in paths}
+        ts = [t for t in self.model.all if not t.has_cover and not t.missing and norm_path(t.path) in wanted]
+        if not ts:
+            return
+        box = QMessageBox(self)
+        box.setWindowTitle("Cover suchen?")
+        box.setIcon(QMessageBox.Question)
+        box.setText(f"{len(ts)} neu eingelesene Titel haben kein Cover.")
+        box.setInformativeText("Jetzt automatisch Cover suchen und einfügen? (Die Cover werden vorgemerkt – erst "
+                               "„Speichern“ schreibt sie in die Dateien.)")
+        cb = QCheckBox("Nicht mehr fragen (Cover-Download bleibt über den Knopf „Cover“ erreichbar)")
+        box.setCheckBox(cb)
+        box.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
+        box.button(QMessageBox.Yes).setText("Cover suchen …")
+        box.button(QMessageBox.No).setText("Später")
+        r = box.exec()
+        if cb.isChecked():
+            self.s.set("covers/ask_after_scan", False)
+        if r == QMessageBox.Yes:
+            self.open_cover_download(ts, f"Cover für {len(ts)} neue Titel suchen")
+
+    # ------------------------------------------------------------------ Ordner umbenennen
+    def open_folder_rename(self):
+        ts = [t for t in self._need_selection("Ordner umbenennen") if not t.missing]
+        if not ts:
+            return
+        from .folder_dialog import FolderRenameDialog
+        FolderRenameDialog(ts, self).exec()
+
+    def apply_folder_renames(self, pairs, record_undo=True):
+        """pairs: [(alter_ordner, neuer_ordner)]. Benennt um (tiefste zuerst) und hält Bibliothek,
+        Ansicht, rekordbox und VirtualDJ aktuell. Gibt (zusammenfassung, fehler) zurück."""
+        from mog.core import folders as F
+        done, errors, n_tracks = [], [], 0
+        for old, new in F.order_for_rename(pairs):
+            inside = [t for t in self.model.all if F.moved_path(t.path, old, new) is not None]
+            for t in inside:
+                self.player.release_file(t.path)
+            try:
+                F.rename_dir(old, new)
+            except OSError as e:
+                errors.append(f"{os.path.basename(old)}: {e}")
+                continue
+            self.lib.rename_folder(old, new)
+            for t in inside:
+                np_ = F.moved_path(t.path, old, new)
+                if self.rb is not None:
+                    self.rb.update_path(t.path, np_)
+                if self.vdj is not None:
+                    self.vdj.update_path(t.path, np_)
+                t.path = np_
+            if inside:
+                self.model.upsert(inside)
+            n_tracks += len(inside)
+            done.append((old, new))
+        if done:
+            self._rebuild_sidebar()
+            if self.rb is not None:
+                self.rekordbox_changed()
+            if self.vdj is not None:
+                self.virtualdj_changed()
+        summary = f"{len(done)} Ordner umbenannt ({n_tracks} Titel)"
+        if self.rb is not None and done:
+            summary += " · rekordbox-Pfade angepasst (im rekordbox-Fenster speichern)"
+        if self.vdj is not None and done:
+            summary += " · VirtualDJ-Pfade angepasst (im VirtualDJ-Fenster speichern)"
+        if done and record_undo:
+            self.mass_undo.append({"label": summary, "tags": [], "moves": [], "folders": done})
+            del self.mass_undo[:-10]
+        self._on_selection()
         self.statusBar().showMessage(summary, 12000)
         return summary, errors
 

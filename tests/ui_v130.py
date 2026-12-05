@@ -53,6 +53,7 @@ def pump(sec=0.2):
 
 w = MainWindow()
 w.s.set("update/auto", False)
+w.s.set("covers/ask_after_scan", False)
 w.s.set("tools/fpcalc", fpcalc)
 w.s.set("dup/fp_background", True)
 w.resize(1400, 820)
